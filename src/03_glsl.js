@@ -1,0 +1,201 @@
+/* ───── 全域 uniform（所有材質共用同一組參考） ───── */
+const u=v=>({value:v}),V2=(a=0,b=0)=>new THREE.Vector2(a,b),V3=(a=0,b=0,c=0)=>new THREE.Vector3(a,b,c),V4=(a=0,b=0,c=0,d=0)=>new THREE.Vector4(a,b,c,d);
+const MAX_LIGHTS=32;
+const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR:u(new THREE.Matrix4()),uPVP:u(new THREE.Matrix4()),uView:u(new THREE.Matrix4()),uProj:u(new THREE.Matrix4()),uIProj:u(new THREE.Matrix4()),
+ uMipK:u(1),uEye:u(V3()),uPrevEye:u(V3()),uSunDir:u(V3(0,1,0)),uTrueSun:u(V3(0,1,0)),uSunE:u(new THREE.Color(3,3,3)),uDay:u(1),uJitter:u(V2()),uNF:u(V2(.1,900)),
+ uCas:u([0,1,2,3].map(()=>new THREE.Matrix4())),uCasTexel:u(V4()),uCasSize:u(V4(1,1,1,1)),uCasRange:u(400),uShadowMap:u(null),uShadowOn:u(1),
+ uVox:u(voxTex),uIrr:u(null),uIrrOn:u(0),uLpv:u(null),uLpvO:u(V3()),uLpvS:u(V3(1,1,1)),uLpvReady:u(0),uVx:u(null),
+ uSkyMap:u(null),uNoise3:u(null),uAtlasC:u(null),uAtlasN:u(null),uAtlasS:u(null),uAtlasE:u(null),uTileTexel:u(1/256),uTexLod:u(0),uNrmK:u(1.5),uPomK:u(.1),uPom:u(16),uPixelStyle:u(0),
+ uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
+ uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
+ uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
+ uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
+ uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
+
+const COMMON=`
+precision highp float;precision highp int;precision highp sampler2D;precision highp sampler3D;precision highp sampler2DArray;
+#define PI 3.14159265359
+#define sat(x) clamp(x,0.,1.)
+const float BS=4.;
+uniform float uTime,uDay,uWet,uGust,uCloud,uCloudOn,uSub,uSubY,uSea,uFogD,uBiomeFog,uAsh,uMist,uFlash,uSnowing,uDust,uRainbow,uRainK,uMirror,uGlassR,uPudR,uPWave,uPFlow,uStain;uniform int uFrame;
+uniform vec2 uRes,uJitter,uNF,uWind;uniform mat4 uIVP,uVPR,uPVP,uView,uProj,uIProj;uniform float uMipK;uniform vec3 uEye,uPrevEye,uSunDir,uTrueSun,uSunE;
+float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+float linZ(float d){return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x));}
+float ign(vec2 p,int k){return fract(52.9829189*fract(dot(p+5.588238*float((uFrame*TEMPORAL+k*7)%64),vec2(.06711056,.00583715))));}
+uint hashu(uint x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
+uint rngState;
+void seedRng(vec2 p,int s){rngState=hashu(uint(p.x)+hashu(uint(p.y)+hashu(uint(uFrame*TEMPORAL)*31u+uint(s))));}
+float rnd(){rngState=rngState*747796405u+2891336453u;uint w=((rngState>>((rngState>>28)+4u))^rngState)*277803737u;return float((w>>22)^w)/4294967296.;}
+float hash12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float hash13(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),mix(hash12(i+vec2(0,1)),hash12(i+1.),f.x),f.y);}
+float fbm2(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vnoise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}
+vec2 octE(vec3 n){n/=abs(n.x)+abs(n.y)+abs(n.z);return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);}
+vec3 octD(vec2 e){vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(-n.z,0.);n.xy+=vec2(n.x>=0.?-t:t,n.y>=0.?-t:t);return normalize(n);}
+mat3 basis(vec3 n){float s=n.z>=0.?1.:-1.,a=-1./(s+n.z),b=n.x*n.y*a;return mat3(vec3(1.+s*n.x*n.x*a,s*b,-s*n.x),vec3(b,s+n.y*n.y*a,-n.y),n);}
+vec3 cosDir(vec3 n,vec2 r){float a=6.2831853*r.x,s=sqrt(r.y);return normalize(basis(n)*vec3(cos(a)*s,sin(a)*s,sqrt(max(0.,1.-r.y))));}
+/* 由深度還原「相對於相機」的世界座標，避免遠離原點時的浮點誤差 */
+vec3 relPos(vec2 uv,float d){vec4 p=uIVP*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz/p.w;}
+vec3 project(vec3 rel){vec4 c=uVPR*vec4(rel,1.);return vec3(c.xy/c.w*.5+.5,c.w);}
+float hgPhase(float c,float g){float k=1.-g*g;return k/(12.566371*pow(max(1.+g*g-2.*g*c,1e-4),1.5));}
+float waveH(vec2 p,float t){return sin(dot(p,vec2(.21,.11))-t*1.15)*.16+sin(dot(p,vec2(-.13,.33))-t*1.5)*.1+sin(dot(p,vec2(.47,-.29))+t*1.9)*.055;}
+vec2 waveSlope(vec2 p,float t){
+ vec2 s=vec2(.21,.11)*cos(dot(p,vec2(.21,.11))-t*1.15)*.16+vec2(-.13,.33)*cos(dot(p,vec2(-.13,.33))-t*1.5)*.1+vec2(.47,-.29)*cos(dot(p,vec2(.47,-.29))+t*1.9)*.055;
+ float a=.05,f=.9;vec2 q=p;for(int i=0;i<5;i++){vec2 d=vec2(cos(float(i)*2.4+.4),sin(float(i)*2.4+.4));float ph=dot(q,d)*f+t*(1.1+float(i)*.45)+sin(dot(q,d.yx)*f*.63);s+=d*cos(ph)*a*f;q+=d.yx*sin(ph)*.12;f*=1.72;a*=.52;}
+ return s;}
+uniform sampler2D uRip;uniform vec3 uRipO;uniform float uRipY;
+/** 淺水方程水面：回傳 (dh/dx, dh/dz, 泡沫, 曲率) */
+vec4 ripAt(vec3 w){if(abs(w.y-uRipY)>1.6)return vec4(0);vec2 q=(w.xz-uRipO.xy)/uRipO.z;vec2 e=min(q,1.-q);if(min(e.x,e.y)<.004)return vec4(0);vec2 t=1./vec2(textureSize(uRip,0));vec4 c=textureLod(uRip,q,0.);float a=textureLod(uRip,q+vec2(t.x,0),0.).r,b=textureLod(uRip,q-vec2(t.x,0),0.).r,d=textureLod(uRip,q+vec2(0,t.y),0.).r,f=textureLod(uRip,q-vec2(0,t.y),0.).r;float k=smoothstep(.004,.06,min(e.x,e.y)),dx=uRipO.z*t.x;return vec4((a-b)/(2.*dx),(d-f)/(2.*dx),c.a,a+b+d+f-4.*c.r)*k;}
+float caustic(vec2 p,float t){float c=0.;vec2 q=p*.42;for(int i=0;i<3;i++){float k=float(i)*1.7+t*(.8+.2*float(i));q+=vec2(cos(k-q.x)+sin(k+q.y),sin(k-q.y)+cos(k+q.x))*.35;c+=1./length(vec2(p.x*.42/(sin(q.x+k)/.16),p.y*.42/(cos(q.y+k)/.16)));}c=1.17-pow(max(c,.0001)/3.*6.,1.4);return pow(abs(c),7.);}
+`;
+/* 近似的可磨損焦散改用脊狀雜訊，穩定且不會閃爍 */
+const CAUSTIC=`float caustics(vec2 p){float t=uTime;float a=vnoise(p*.55+vec2(t*.35,t*.2)),b=vnoise(p*.55*mat2(.8,.6,-.6,.8)-vec2(t*.3,-t*.24)+7.);float r=1.-abs(a+b-1.)*2.2;float c=vnoise(p*1.2-t*.4),d=vnoise(p*1.2+t*.35+3.);float s=1.-abs(c+d-1.)*2.4;return pow(sat(r),6.)*2.6+pow(sat(s),5.)*.8;}`;
+/* ───── 濕潤：雨淋與潑濺共用。多孔材質變深、表面變亮、凹處先積水、垂直面有水痕與水珠 ───── */
+const WET_LIB=`uniform float uWetK,uPudK,uObjWet,uHandWet,uSnowC;uniform vec4 uSoak[12];uniform int uSoakN;
+float soakAt(vec3 w){float s=0.;for(int i=0;i<uSoakN;i++){float R=floor(uSoak[i].w),a=fract(uSoak[i].w)/.98;float l=length(w-uSoak[i].xyz)/R;if(l<1.2)s=max(s,a*smoothstep(1.,.62,l+(vnoise(w.xz*1.6+w.y*1.3)-.5)*.35));}return s;}
+vec2 dropRing(vec2 g){vec2 s=vec2(0);for(int i=0;i<2;i++){vec2 c=floor(g),f=fract(g)-.5;float h=hash12(c+float(i)*17.),t=fract(uTime*1.25+h);f+=(vec2(hash12(c+5.),hash12(c+9.))-.5)*.4;float r=length(f);s+=f/max(r,.02)*sin((r-t*.42)*46.)*smoothstep(.07,0.,abs(r-t*.42))*(1.-t);g=g*1.37+3.7;}return s;}
+/* 水膜高度：往下流的水痕＋停留的水珠 */
+float wetH(vec2 q,float wet){float x=q.x*3.2+vnoise(vec2(q.x*2.,q.y*.6))*.7;float c=floor(x),h=hash12(vec2(c,3.)),f=abs(fract(x)-.5);float run=smoothstep(.13,.02,f)*smoothstep(.45,.75,vnoise(vec2(c*7.3,q.y*.55+uTime*(.5+h*1.3))))*step(1.-wet*.75,h+.12);
+ vec2 g=q*7.;vec2 b=floor(g),o=vec2(hash12(b+2.),hash12(b+8.))*.6+.2;float r=hash12(b+13.);float bd=sqrt(max(0.,1.-pow(length(fract(g)-o)/(.10+.17*r),2.)))*step(1.-wet*.7,r);return max(run,bd*.8);}
+float gTurb=.22,gPud=0.;vec3 gSilt=vec3(.17,.105,.058);uniform vec2 uMudO;
+/* 泥漬：a 為 0～1 的程度，乾掉的泥較亮、濕泥較深 */
+void mudOn(vec2 q,float a,float wet,inout vec3 alb,inout float ro,inout float me){if(a<.01)return;float n=vnoise(q*5.)*.6+vnoise(q*15.)*.4;a=sat(a*(.55+.8*n));alb=mix(alb,vec3(.20,.125,.07)*(.65+.6*n)*mix(1.,.55,wet),a*.92);ro=mix(ro,mix(.95,.45,wet),a);me*=1.-a;}
+/* 角色與生物：由腳底往上沾泥 */
+void mudBody(vec3 w,float wet,inout vec3 alb,inout float ro,inout float me){if(uMudO.x<.02)return;float h=w.y-uMudO.y,n=vnoise(w.xz*3.+h*2.3)*.7+vnoise(w.zy*7.)*.5;float a=smoothstep(uMudO.x*3.4+.1,0.,h+n*1.1-.3)+step(.80-uMudO.x*.10,vnoise(vec2(w.x+w.z,h)*6.5))*smoothstep(uMudO.x*5.,.4,h)*.8;mudOn(w.xy*2.+w.zz,sat(a)*sat(uMudO.x*2.5)*sat(uStain),wet,alb,ro,me);}
+/* 積水：雙相位流動貼圖，水波沿流場前進又不會無限拉伸 */
+float pudN(vec2 x){return vnoise(x*.85)*.60+vnoise(x*2.1+11.)*.29+vnoise(x*4.6+5.)*.11;}
+vec3 pudFlow(vec2 x){vec2 f=((vec2(vnoise(x*.085+3.),vnoise(x*.085+17.))-.5)*2.4+uWind*.55)*uPFlow;float a=fract(uTime*.30),b=fract(a+.5),k=abs(a*2.-1.);const float e=.10;vec2 A=x-f*a*3.2,C=x-f*b*3.2+4.7;
+ float h0=pudN(A),h1=pudN(C);vec2 g=mix(vec2(pudN(A+vec2(e,0))-h0,pudN(A+vec2(0,e))-h0),vec2(pudN(C+vec2(e,0))-h1,pudN(C+vec2(0,e))-h1),k)/e;return vec3(g*(1.+k*(1.-k)*1.2),mix(h0,h1,k));}
+void wetSurf(vec2 q,vec3 w,vec3 N,float wet,float dep,float pool,float metal,inout vec3 alb,inout float ro,inout vec3 n,inout float mi){
+ wet=sat(wet*uWetK);if(wet<.01)return;float up=sat(N.y),por=(1.-metal)*sat(ro*1.4);
+ float lvl=pool*wet*uPudK*smoothstep(.40,.60,fbm2(w.xz*.11+3.)+wet*.10),pud=pool*up*smoothstep(-.08,.10,dep-1.+lvl*1.2);
+ float l=luma(alb);alb=mix(alb,max(vec3(0),mix(vec3(l),alb,1.22))*.58,por*wet*(.55+.45*up));ro=mix(ro,max(.07,ro*.38),wet*(.55+.35*up));
+ if(up<.6&&length(q)>0.){vec3 T=normalize(cross(vec3(0,1,0),N)+vec3(1e-4,0,0)),Bt=cross(N,T);const float e=.022;float h=wetH(q,wet),hx=wetH(q+vec2(e,0),wet),hy=wetH(q+vec2(0,e),wet);n=normalize(n-(T*(hx-h)+Bt*(hy-h))*1.5*wet);ro=mix(ro,.05,sat(h*1.5)*wet);alb*=1.-.18*sat(h)*por;}
+ if(pud>.001){vec2 r=(uRainK>.02?dropRing(w.xz*1.15)*uRainK*.42:vec2(0));vec3 fw=pudFlow(w.xz);vec4 rp=ripAt(w);r+=(fw.xy*(.095+.035*uGust)+rp.xy*1.1)*uPWave;float tb=sat(gTurb*(.30+1.1*fw.z))*sat(uStain);float rg=pow(1.-abs(fw.z*2.-1.),7.);alb*=mix(1.,.86+.16*smoothstep(.3,.7,fw.z)+rg*.42,pud*sat(uPWave));alb=mix(alb,gSilt*(.45+.9*fw.z)*1.15,tb*pud);gPud=pud;n=normalize(mix(n,normalize(N+vec3(-r.x,0,-r.y)),pud));ro=mix(ro,.04,pud);alb*=mix(1.,.45,pud);mi=mix(mi,1.,pud);}
+}
+`;
+const SHADOW_LIB=`
+uniform sampler2D uShadowMap;uniform mat4 uCas[4];uniform vec4 uCasTexel,uCasSize;uniform float uCasRange,uShadowOn;
+int cascadeOf(vec3 w,float margin,out vec3 c){for(int i=0;i<4;i++){c=(uCas[i]*vec4(w,1.)).xyz;vec2 e=min(c.xy,1.-c.xy);if(min(e.x,e.y)>margin&&c.z>0.&&c.z<1.)return i;}return -1;}
+float smRaw(int i,vec2 uv){return textureLod(uShadowMap,(clamp(uv,.0008,.9992)+vec2(i&1,i>>1))*.5,0.).r;}
+/** 單次取樣：體積光、粒子與前向通道使用 */
+float shadowHard(vec3 w){if(uShadowOn<.5)return 1.;vec3 c;int i=cascadeOf(w,.004,c);if(i<0)return 1.;return step(c.z-.0009,smRaw(i,c.xy));}
+float cloudShadow(vec3 w);
+`;
+const CLOUD_LIB=`
+uniform highp sampler3D uNoise3;
+vec4 nz3(vec3 p){return textureLod(uNoise3,p,0.);}
+const float CL0=330.,CL1=470.;
+float cloudCover(vec2 p){float n=nz3(vec3(p*.00055+uTime*.00022*uWind,.37)).r*.6+nz3(vec3(p*.0017+uTime*.0005*uWind,.71)).r*.4;return sat((n-1.+uCloud*1.05)/max(uCloud*.85,.05));}
+float cloudDensity(vec3 p,bool hi){float h=(p.y-CL0)/(CL1-CL0);if(h<0.||h>1.)return 0.;float cv=cloudCover(p.xz);if(cv<=0.)return 0.;
+ float prof=smoothstep(0.,.12,h)*smoothstep(1.,.35+cv*.3,h);vec3 q=p*vec3(.0062,.0085,.0062)+vec3(uTime*.004*uWind.x,0.,uTime*.004*uWind.y);
+ float b=nz3(q).r;float d=sat((b*.75+.25)*prof*1.5-(1.-cv));if(hi&&d>0.){float e=nz3(q*4.3+vec3(0,uTime*.012,0)).g;d=sat(d-(1.-e)*.32*(1.-d));}return d*.075;}
+float cloudShadow(vec3 w){if(uCloudOn<.5)return 1.;vec3 q=w+uSunDir*((CL0+45.)-w.y)/max(uSunDir.y,.12);return mix(1.,.22,smoothstep(.12,.62,cloudCover(q.xz)))*1.;}
+`;
+/* 體素光線追蹤：DDA + 距離場跳躍 */
+const TRACE_LIB=`
+uniform highp sampler3D uVox,uIrr;uniform sampler2DArray uAtlasC;uniform float uTexLod;uniform vec3 uTintHere;uniform float uIrrOn;
+uniform vec4 uLPos[${MAX_LIGHTS}],uLCol[${MAX_LIGHTS}];uniform int uLCount;
+struct Hit{float t;vec3 n;ivec3 c;vec4 v;};
+ivec3 vtc(ivec3 c){return ivec3(c.x&255,c.z&255,c.y-(${MIN_Y}));}
+vec4 voxAt(ivec3 c){int y=c.y-(${MIN_Y});if(y<0)return vec4(3./255.,3./255.,1./255.,0.);if(y>=${VH})return vec4(0,0,0,float(min(8,y-${VH-1}))/255.);return texelFetch(uVox,ivec3(c.x&255,c.z&255,y),0);}
+vec3 tileUV(float id,vec2 f){return vec3(f,id-1.);}
+vec2 faceUV(vec3 n,vec3 f){return abs(n.y)>.5?vec2(f.x,n.y>0.?1.-f.z:f.z):abs(n.x)>.5?vec2(n.x>0.?f.z:1.-f.z,f.y):vec2(n.z>0.?1.-f.x:f.x,f.y);}
+float hitTile(Hit h){float s=h.v.r*255.,t=h.v.g*255.;return floor((h.n.y>.5?t:s)+.5);}
+/* 回傳是否命中；cut=true 時樹葉以貼圖透明度判斷穿透 */
+bool trace(vec3 ro,vec3 rd,float tmax,int steps,bool cut,out Hit h){
+ rd=vec3(abs(rd.x)<1e-5?1e-5:rd.x,abs(rd.y)<1e-5?1e-5:rd.y,abs(rd.z)<1e-5?1e-5:rd.z);
+ vec3 inv=1./rd,pos=step(0.,rd);ivec3 cell=ivec3(floor(ro));float t=0.;vec3 n=-sign(rd)*vec3(0,1,0);
+ for(int i=0;i<steps;i++){
+  vec4 v=voxAt(cell);int d=int(v.a*255.+.5);
+  if(d==0){
+   h.t=t;h.n=n;h.c=cell;h.v=v;
+   if(!cut||v.b<1.5/255.||v.b>2.5/255.||i==0&&t==0.)return t>0.||!cut;
+   vec3 f=ro+rd*t-vec3(cell);float a=textureLod(uAtlasC,tileUV(hitTile(h),faceUV(n,sat(f))),uTexLod).a;
+   if(a>.4)return true;d=1;
+  }
+  vec3 lo=vec3(cell-(d-1)),hi=vec3(cell+d),tt=(mix(lo,hi,pos)-ro)*inv;t=min(tt.x,min(tt.y,tt.z));
+  if(t>tmax||(cell.y>${MAX_Y}&&rd.y>0.))return false;
+  vec3 p=ro+rd*t;ivec3 q=clamp(ivec3(floor(p)),ivec3(lo),ivec3(hi)-1);
+  if(tt.x<=tt.y&&tt.x<=tt.z){q.x=rd.x>0.?int(hi.x):int(lo.x)-1;n=vec3(-sign(rd.x),0.,0.);}
+  else if(tt.y<=tt.z){q.y=rd.y>0.?int(hi.y):int(lo.y)-1;n=vec3(0.,-sign(rd.y),0.);}
+  else{q.z=rd.z>0.?int(hi.z):int(lo.z)-1;n=vec3(0.,0.,-sign(rd.z));}
+  cell=q;
+ }
+ return false;
+}
+bool occluded(vec3 ro,vec3 rd,float tmax,int steps){Hit h;return trace(ro,rd,tmax,steps,true,h);}
+vec4 irrAt(ivec3 c){return c.y<(${MIN_Y})||c.y>=${MIN_Y+VH}?vec4(0):texelFetch(uIrr,vtc(c),0);}
+/** 輻照度體積：八格手動三線性內插，略過實心格以避免漏光 */
+vec4 irrSmooth(vec3 p){vec3 q=p-.5,b=floor(q),f=q-b;vec4 s=vec4(0);for(int i=0;i<8;i++){ivec3 o=ivec3(i&1,(i>>1)&1,i>>2);vec3 w=mix(1.-f,f,vec3(o));vec4 v=irrAt(ivec3(b)+o);s+=vec4(v.rgb,1.)*(w.x*w.y*w.z+.0005)*step(.5,v.a);}return s.w>0.?vec4(s.rgb/s.w,1.):vec4(0);}
+vec3 sampleSky(vec3 d,float lod);
+vec3 albedoOf(Hit h,vec3 p,float lod){float id=hitTile(h);vec3 a=textureLod(uAtlasC,tileUV(id,faceUV(h.n,sat(p-vec3(h.c)))),lod+uTexLod).rgb;a*=a;if(id==1.||id==5.||id==25.)a*=uTintHere;return a;}
+vec3 emissionOf(Hit h,vec3 alb,bool all){if(h.v.b<2.5/255.)return vec3(0);float id=hitTile(h);if(id==78.)return vec3(5.2,1.25,.12)*(.6+alb.g*2.);if(id==79.)return alb*vec3(3.,1.2,.5);return all?alb*3.2:vec3(0);}
+uniform vec4 uSpot;uniform vec3 uSpotD,uSpotC;
+/** 手電筒：回傳未遮蔽的照度與方向 */
+vec3 spotI(vec3 w,out vec3 d,out float l){d=uSpot.xyz-w;l=length(d);d/=max(l,.001);if(uSpot.w<=0.||l>uSpot.w)return vec3(0);float c=dot(-d,uSpotD);float k=smoothstep(.885,.955,c)*.8+smoothstep(.965,.995,c)*1.1;return uSpotC*k*pow(sat(1.-pow(l/uSpot.w,4.)),2.)/(l*l*.35+3.);}
+vec3 spotAt(vec3 w,vec3 n){vec3 d;float l;vec3 e=spotI(w,d,l);float c=dot(n,d);if(c<=0.||e.r+e.g+e.b<.0004)return vec3(0);return occluded((w+n*.03)/BS,d,max(0.,l/BS-.2),40)?vec3(0):e*c;}
+/** 重採樣重要性取樣（RIS）：依未遮蔽貢獻挑一盞燈，只追一條陰影光線 */
+vec3 localAt(vec3 w,vec3 n,float r){vec3 S=spotAt(w,n);float sum=0.,pk=0.;int k=-1;vec3 pe=vec3(0),pd=vec3(0);float pl=0.;
+ for(int i=0;i<uLCount;i++){vec3 d=uLPos[i].xyz-w;float l=length(d),R=uLPos[i].w;if(l>R)continue;d/=l;float c=dot(n,d);if(c<=0.)continue;vec3 e=uLCol[i].rgb*c*pow(sat(1.-pow(l/R,4.)),2.)/(l*l+1.);float q=luma(e);if(q<=1e-5)continue;sum+=q;if(r*sum<=q){k=i;pk=q;pe=e;pd=d;pl=l;r=r*sum/q;}else r=(r*sum-q)/max(sum-q,1e-6);}
+ if(k<0||occluded((w+n*.02)/BS,pd,max(0.,pl/BS-.75),18))return S;return S+pe*(sum/pk);}
+vec3 shadeHit(Hit h,vec3 p,float lod,bool all,float r){
+ vec3 alb=albedoOf(h,p,lod),L=vec3(0);vec3 q=p+h.n*.002;float nl=dot(h.n,uSunDir);
+ if(nl>0.&&luma(uSunE)>.001&&!occluded(q,uSunDir,90.,48))L+=uSunE*nl*cloudShadow(p*BS);
+ vec4 ir=irrAt(h.c+ivec3(h.n));L+=ir.rgb;L+=localAt(p*BS,h.n,r);
+ return alb*L+emissionOf(h,alb,all);}
+`;
+const SKY_SAMPLE=`
+uniform sampler2D uSkyMap;
+vec2 skyUV(vec3 d){float v=.5+.5*sign(d.y)*sqrt(abs(d.y));return vec2(atan(d.z,d.x)*.15915494+.5,clamp(v,.004,.996));}
+vec3 sampleSky(vec3 d,float lod){return textureLod(uSkyMap,skyUV(d),lod).rgb;}
+`;
+/* ───── 大氣散射（瑞利 + 米氏 + 臭氧，單次散射） ───── */
+const ATMOS=`
+const vec3 bR=vec3(5.802e-3,13.558e-3,33.1e-3),bO=vec3(.650e-3,1.881e-3,.085e-3);const float bM=3.996e-3;
+float raySphere(vec3 o,vec3 d,float r){float b=dot(o,d),c=dot(o,o)-r*r,q=b*b-c;return q<0.?-1.:-b+sqrt(q);}
+vec3 dens(float h){return vec3(exp(-h/8.),exp(-h/1.2),max(0.,1.-abs(h-25.)/15.));}
+vec3 atmosphere(vec3 rd,vec3 sd,float mie){
+ vec3 ro=vec3(0,6360.4,0);float tb=-dot(ro,rd),dg=dot(ro,ro)-tb*tb;float tm=raySphere(ro,rd,6420.);if(rd.y<0.&&dg<6360.*6360.)tm=tb-sqrt(6360.*6360.-dg);
+ float mu=dot(rd,sd),pr=.0596831*(1.+mu*mu),pm=mix(hgPhase(mu,.78),hgPhase(mu,.3),.35);vec3 od=vec3(0),sum=vec3(0);float pt=0.;
+ for(int i=0;i<16;i++){float t=tm*pow((float(i)+.5)/16.,1.6),nt=tm*pow((float(i)+1.)/16.,1.6),dt=nt-pt;pt=nt;vec3 p=ro+rd*t;float h=length(p)-6360.;vec3 dn=dens(h)*dt;od+=dn*.5;
+  float ts=raySphere(p,sd,6420.);vec3 ol=vec3(0);float b=dot(p,sd);float q=dot(p,p)-b*b;float vis=(b<0.&&q<6360.*6360.)?exp(-(6360.-sqrt(q))*.12):1.;
+  for(int j=0;j<5;j++){vec3 s=p+sd*ts*(float(j)+.5)/5.;ol+=dens(max(0.,length(s)-6360.))*ts/5.;}
+  vec3 tau=bR*(od.x+ol.x)+bM*mie*1.11*(od.y+ol.y)+bO*(od.z+ol.z);vec3 tr=exp(-tau);
+  sum+=tr*vis*(bR*pr*dn.x+bM*mie*pm*dn.y+(bR*dn.x+bM*mie*dn.y)*.012);od+=dn*.5;}
+ return sum;}
+`;
+/* ───── 霧密度場：指數高度霧 + 低地濕氣 + 流動雜訊（以程序密度取代 VDB 稀疏檔） ───── */
+const FOG_LIB=`
+uniform float uFogMode;
+float fogBase(float y){return uFogD*uBiomeFog*(.00034+.0011*exp(-max(y-10.,0.)*.03));}
+float fogDensity(vec3 p){float b=fogBase(p.y);float m=uMist*exp(-abs(p.y-14.)*.075)*.006;vec3 q=p*vec3(.011,.02,.011)+vec3(uTime*.012*uWind.x,uTime*.004,uTime*.012*uWind.y);float n=nz3(q).r,n2=nz3(q*2.7+.3).g;float k=smoothstep(.25,.8,n*.7+n2*.3);return b*(.55+.9*k)+m*uFogD*k*k*1.8;}
+float fogTau(vec3 ro,vec3 rd,float t){float k=.03,y0=max(ro.y-10.,0.),dy=rd.y*k,e=exp(-y0*k);float I=abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy;return uFogD*uBiomeFog*(.00034*t+.0011*min(max(I,0.),t));}
+`;
+const FROX_LIB=`
+uniform sampler2D uFrox;uniform float uFroxOn;
+const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;
+float froxZ(float d){return sqrt(sat(d/FZ));}
+vec4 froxSample(vec2 uv,float d){float z=froxZ(d)*64.-.5;float a=clamp(floor(z),0.,63.),b=min(a+1.,63.),f=sat(z-a);uv=clamp(uv,.5/FD.xy,1.-.5/FD.xy);vec4 A=textureLod(uFrox,(vec2(mod(a,8.),floor(a/8.))+uv)/8.,0.),B=textureLod(uFrox,(vec2(mod(b,8.),floor(b/8.))+uv)/8.,0.);vec4 r=mix(A,B,f);return z<0.?mix(vec4(0,0,0,1),A,sat(z*2.+2.)):r;}
+/** 透明物件共用的霧：有 froxel 時查表，否則用解析高度霧 */
+vec3 applyFog(vec3 c,vec2 uv,vec3 rel){float d=length(rel);vec3 rd=rel/max(d,.001);
+ if(uSub>.5){vec3 w=vec3(.012,.055,.066)*(.12+uDay);vec3 tr=exp(-vec3(.11,.045,.034)*d);return c*tr+w*(1.-tr);}
+ if(uFroxOn>.5){vec4 f=froxSample(uv,d);return c*f.a+f.rgb;}
+ if(uFogMode<.5)return c;float tau=uFogMode<1.5?uFogD*uBiomeFog*d*.0012:fogTau(uEye,rd,d);return mix(sampleSky(normalize(vec3(rd.x,abs(rd.y)*.4+.03,rd.z)),2.),c,exp(-tau));}
+`;
+const BRDF=`
+float dGGX(float nh,float a){float a2=a*a,d=nh*nh*(a2-1.)+1.;return a2/(PI*d*d+1e-6);}
+float vSmith(float nv,float nl,float a){float a2=a*a;return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-5);}
+vec3 fSchlick(vec3 f0,float vh){return f0+(1.-f0)*pow(1.-vh,5.);}
+/* 太陽/點光鏡面項；輸出已乘 PI 以配合「輻照度/PI」的單位 */
+vec3 specBRDF(vec3 n,vec3 v,vec3 l,vec3 f0,float r){vec3 h=normalize(v+l);float a=max(r*r,.0025);return dGGX(sat(dot(n,h)),a)*vSmith(abs(dot(n,v))+1e-4,sat(dot(n,l)),a)*fSchlick(f0,sat(dot(v,h)))*PI;}
+vec2 envAB(float r,float nv){vec4 c=r*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);float a=min(c.x*c.x,exp2(-9.28*nv))*c.x+c.y;return vec2(-1.04,1.04)*a+c.zw;}
+`;
+const GBUF=`
+uniform sampler2D gEmi,gNrm,gAlb,gMat,gDep;
+struct Surf{float d,cov,rough,metal,micro,cav;int kind;vec3 rel,w,n,gn,alb,emi;};
+float depthAt(vec2 uv){return texture(gDep,uv).r;}
+Surf surfAt(ivec2 p,vec2 uv){Surf s;vec4 e=texelFetch(gEmi,p,0),a=texelFetch(gAlb,p,0),m=texelFetch(gMat,p,0),n=texelFetch(gNrm,p,0);s.cov=e.a;float k=1./max(e.a,.001);s.d=texelFetch(gDep,p,0).r;
+ if(s.d>=1.&&e.a>0.){for(int i=0;i<4;i++){ivec2 o=ivec2(i==0?1:i==1?-1:0,i==2?1:i==3?-1:0);float q=texelFetch(gDep,clamp(p+o,ivec2(0),ivec2(uRes)-1),0).r;if(q<s.d)s.d=q;}}
+ s.emi=e.rgb;s.alb=pow(sat(a.rgb*k),vec3(2.));s.cav=sat(a.a*k);m*=k;s.rough=clamp(m.r,.03,1.);s.metal=sat(m.g);s.micro=sat(m.b);s.kind=int(m.a*255.+.5);s.n=octD(n.xy*k);s.gn=octD(n.zw*k);s.rel=relPos(uv,s.d);s.w=s.rel+uEye;return s;}
+`;

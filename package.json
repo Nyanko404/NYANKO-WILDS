@@ -1,0 +1,12 @@
+{
+  "name": "nyanko-wilds",
+  "version": "1.0.0",
+  "private": true,
+  "description": "喵境荒野：單一檔案的瀏覽器體素遊戲",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}
