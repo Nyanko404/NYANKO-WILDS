@@ -1,0 +1,18 @@
+[package]
+name = "nyanko-rt"
+version = "1.1.0"
+edition = "2021"
+description = "NYANKO WILDS ray tracing helper: runs voxel irradiance on hardware ray tracing cores and streams it to the browser game over loopback"
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "vulkan", "wgsl"] }
+tungstenite = { version = "*", default-features = false, features = ["handshake"] }
+bytemuck = "1"
+pollster = "*"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -6,7 +6,7 @@ const handScene=new THREE.Scene();handScene.matrixWorldAutoUpdate=true;scene.mat
 function resetHistory(){histOn=taaKeep=false;still=0;}
 const upT=()=>cfg.upscaler==='tsr'||cfg.upscaler==='fsr3',temporalOn=()=>cfg.aa==='taa'||cfg.aa==='txaa'||(upT()&&cfg.scale<1);
 function resizeTargets(){
- const W=Math.max(2,Math.round(innerWidth*Math.min(devicePixelRatio,2))),H=Math.max(2,Math.round(innerHeight*Math.min(devicePixelRatio,2)));
+ const W=Math.max(2,Math.round(innerWidth*Math.min(devicePixelRatio,cfg.dpr))),H=Math.max(2,Math.round(innerHeight*Math.min(devicePixelRatio,cfg.dpr)));
  renderer.setPixelRatio(1);renderer.setSize(W,H,false);renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';
  const s=clamp(cfg.scale*(cfg.dynRes?dynScale:1)*softK,.15,2),RW=Math.max(16,Math.round(W*s)),RH=Math.max(16,Math.round(H*s)),up=upT()&&s<1;
  const g=cfg.gi==='pt'?.67:.5,f=cfg.reflRes,PW=up?W:RW,PH=up?H:RH;
@@ -15,6 +15,7 @@ function resizeTargets(){
  if(key!==gbufKey){gbufKey=key;rt.vel?.dispose();gbuf?.depthTexture?.dispose();gbuf?.dispose();const d=new THREE.DepthTexture(RW,RH,THREE.FloatType);d.minFilter=d.magFilter=NF;
   gbuf=new THREE.WebGLMultipleRenderTargets(RW,RH,4,{type:HF,minFilter:NF,magFilter:NF,depthBuffer:true,depthTexture:d,samples:smp});gbuf.texture[2].type=gbuf.texture[3].type=THREE.UnsignedByteType;
   rt.vel=new THREE.WebGLRenderTarget(RW,RH,{type:HF,minFilter:NF,magFilter:NF,depthBuffer:true,depthTexture:d});gVel.value=rt.vel.texture;
+  /* 半透明目標用同格式的深度圖，才能直接複製不透明深度，讓被擋住的水與粒子提早剔除 */rt.hdr.depthTexture?.dispose();rt.hdr.dispose();const hd=new THREE.DepthTexture(RW,RH,THREE.FloatType);hd.minFilter=hd.magFilter=NF;rt.hdr=new THREE.WebGLRenderTarget(RW,RH,{type:HF,minFilter:LF,magFilter:LF,depthBuffer:true,depthTexture:hd});depthSrc.t=d;
   G.gEmi.value=gbuf.texture[0];G.gNrm.value=gbuf.texture[1];G.gAlb.value=gbuf.texture[2];G.gMat.value=gbuf.texture[3];G.gDep.value=uOpaque.gDep.value=d;}
  const sz=(r,w,h)=>r.setSize(Math.max(1,Math.ceil(w)),Math.max(1,Math.ceil(h)));
  for(const r of [rt.sun,rt.sss,rt.scene,rt.hdr,...litMRT])sz(r,RW,RH);
@@ -22,7 +23,7 @@ function resizeTargets(){
  for(const r of [rt.refRaw,...rt.refH])sz(r,view.FW,view.FH);
  for(const r of [rt.vol,rt.volB,...rt.cloud])sz(r,RW/2,RH/2);
  for(const r of [...rt.taa,...rt.post,...rt.ldr,rt.smaaE,rt.smaaW])sz(r,PW,PH);
- rt.bloom.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));rt.bloomU.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));sz(rt.god,PW/4,PH/4);sz(rt.up,W,H);sz(rt.refl,cfg.planar?W*cfg.reflRes:1,cfg.planar?H*cfg.reflRes:1);
+ rt.bloom.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));rt.bloomU.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));sz(rt.god,PW/4,PH/4);sz(rt.flare,PW/4,PH/4);sz(rt.up,W,H);sz(rt.refl,cfg.planar?W*cfg.reflRes:1,cfg.planar?H*cfg.reflRes:1);
  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();resetHistory();taaKeep=keep;/* 輸出尺寸沒變就保留超解析的歷史畫面，切換倍率不會閃 */
  U.uMipK.value=temporalOn()?clamp(Math.pow(Math.min(1,s),1.15)*.85,.25,1):1;
 }
@@ -33,7 +34,7 @@ function applyQuality(prev){
  setDef(giPass,'AO_MODE',AO_IDS[cfg.ao]);setDef(giPass,'GI_MODE',gi);setDef(giPass,'GI_RAYS',cfg.gi==='pt'?cfg.ptRays:cfg.gi==='rtgi'?Math.min(2,cfg.ptRays):1);setDef(giPass,'PT_BOUNCES',cfg.ptBounces);
  setDef(irrPass,'IRR_RAYS',cfg.giRays);setDef(lightPass,'LOCAL_SHADOW',cfg.localShadow?1:0);setDef(lightPass,'SUN_BLUR',sh===3?1:0);
  setDef(reflPass,'REFL_MODE',RF_IDS[cfg.refl]);setDef(finalPass,'TONEMAP',TM_IDS[cfg.tonemap]);setDef(volPass,'EPI',cfg.fog==='epipolar'?1:0);
- for(const m of [waterMat,glassMat]){const gl=m===glassMat;setDef(m,'WATER_RT',(gl?cfg.refl==='rtr':cfg.waterRt)?1:0);setDef(m,'WATER_SSR',cfg.refl!=='sky'&&(gl||!cfg.waterRt)?1:0);}U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
+ setDef(waterMat,'WATER_RT',cfg.waterRt?1:0);setDef(waterMat,'WATER_SSR',cfg.refl!=='sky'&&!cfg.waterRt?1:0);setDef(glassRefMat,'REFL_MODE',cfg.refl==='rtr'?3:2);for(const m of [reflPass,glassRefMat])setDef(m,'REFL_BOUNCE',gi>1?3:2);U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
  const tm=temporalOn()||gi===5?1:0;for(const m of [sunPass,froxPass,volPass,cloudPass])setDef(m,'TEMPORAL',tm);
  const sr=cfg.shadowRes*2;if(sh&&(!rt.shadow||rt.shadow.width!==sr)){rt.shadow?.depthTexture.dispose();rt.shadow?.dispose();const d=new THREE.DepthTexture(sr,sr,THREE.UnsignedIntType);d.minFilter=d.magFilter=NF;rt.shadow=new THREE.WebGLRenderTarget(sr,sr,{depthTexture:d,minFilter:NF,magFilter:NF});U.uShadowMap.value=d;casAge.fill(0);}
  if(cfg.gi==='vxgi'||cfg.ao==='vxao'){if(!vxVol){vxVol=make3D(128,128,48,true);genMips(vxVol.texture);U.uVx.value=vxVol.texture;}}else if(vxVol){vxVol.dispose();vxVol=null;U.uVx.value=null;}
@@ -48,6 +49,8 @@ let probeRT=null,probeCam=null,probeFace=0;
 /* ───── 串接陰影：SDSM 依實際深度範圍決定分割 ───── */
 const casCam=new THREE.OrthographicCamera(),casAge=[0,0,0,0],casAt=[0,1,2,3].map(()=>({p:V3(),d:V3(),s:V3()})),sdsm={near:1,far:300,ready:false},biasM=new THREE.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);casCam.layers.set(LAYER_SHADOW);
 const _a=V3(),_b=V3(),_c=V3(),_q=new THREE.Quaternion(),_m=new THREE.Matrix4(),UPV=V3(0,1,0);
+/** 幀率高於 60 時，陰影與間接光維持每秒約 60 次就好；回傳每幾幀更新一次 */
+const rateK=()=>bootN>=0||putWarm?1:clamp(Math.floor(fps/60+.12),1,4);
 function renderShadows(){
  if(!SH_IDS[cfg.shadow]||U.uSunE.value.r+U.uSunE.value.g<.001)return;
  const far=Math.min(cfg.viewDistance+30,sdsm.ready&&cfg.sdsm?sdsm.far*1.15+12:1e9),n=sdsm.ready&&cfg.sdsm?clamp(sdsm.near*.9,1,60):2,res=cfg.shadowRes,R=600;U.uCasRange.value=R;
@@ -55,14 +58,14 @@ function renderShadows(){
  renderer.setRenderTarget(rt.shadow);scene.overrideMaterial=shadowMat;let a=.1;
  for(let i=0;i<4;i++){const p=(i+1)/4;let b=mix(n+(far-n)*p,n*Math.pow(far/n,p),.86);b=Math.pow(2,Math.ceil(Math.log2(b)*4)/4);
   const k=diag,z=Math.min((a+b)*.5*(1+k*k),b),r0=Math.sqrt((b-z)**2+(b*k)**2),rad=Math.pow(2,Math.ceil(Math.log2(r0*1.06)*4)/4);a=b*.85;
-  /* 遠處的陰影圖：視角沒什麼變時隔幾幀才重畫 */if(i&&casAge[i]>0){const o=casAt[i],mv=(o.p.distanceTo(camera.position)/b+o.d.distanceTo(_a))*(i>1?1:1.6),N=(mv<.02&&o.s.distanceToSquared(sd)<1e-6?[0,2,4,6][i]:i>1?2:1)*(sched.lv>1&&i>1?2:1);if(casAge[i]<N){casAge[i]++;continue;}}casAge[i]=1;casAt[i].p.copy(camera.position);casAt[i].d.copy(_a);casAt[i].s.copy(sd);
+  /* 遠處的陰影圖：視角沒什麼變時隔幾幀才重畫 */const rk=rateK();if((i||rk>1)&&casAge[i]>0){const o=casAt[i],mv=(o.p.distanceTo(camera.position)/b+o.d.distanceTo(_a))*(i>1?1:1.6),N=(mv<.02&&o.s.distanceToSquared(sd)<1e-6?[1,2,4,6][i]:i>1?2:1)*(sched.lv>1&&i>1?2:1)*rk;if(casAge[i]<N){casAge[i]++;continue;}/* 兩層遠陰影錯開在不同幀畫，每幀耗時才平均 */if(i===3&&casAge[2]===1&&casAge[3]<N*2){casAge[3]++;continue;}}casAge[i]=1;casAt[i].p.copy(camera.position);casAt[i].d.copy(_a);casAt[i].s.copy(sd);
   _c.copy(camera.position).addScaledVector(_a,z);
   casCam.left=casCam.bottom=-rad;casCam.right=casCam.top=rad;casCam.near=0;casCam.far=R;casCam.position.set(0,0,0);casCam.up.set(0,Math.abs(sd.y)>.98?0:1,Math.abs(sd.y)>.98?1:0);casCam.lookAt(_b.copy(sd).negate());
   /* 以紋素對齊避免移動時抖動 */
   const tx=rad*2/res;_q.copy(casCam.quaternion).invert();_b.copy(_c).applyQuaternion(_q);_b.x=Math.floor(_b.x/tx)*tx;_b.y=Math.floor(_b.y/tx)*tx;_b.applyQuaternion(casCam.quaternion);casCam.position.copy(_b).addScaledVector(sd,R*.62);
   casCam.updateProjectionMatrix();casCam.updateMatrixWorld(true);U.uCas.value[i].multiplyMatrices(biasM,_m.multiplyMatrices(casCam.projectionMatrix,casCam.matrixWorldInverse));
   U.uCasSize.value.setComponent(i,rad*2);U.uCasTexel.value.setComponent(i,tx);
-  const x=(i&1)*res,y=(i>>1)*res;rt.shadow.viewport.set(x,y,res,res);rt.shadow.scissor.set(x,y,res,res);rt.shadow.scissorTest=true;renderer.setRenderTarget(rt.shadow);renderer.clear(true,true,false);renderer.render(scene,casCam);
+  const x=(i&1)*res,y=(i>>1)*res;rt.shadow.viewport.set(x,y,res,res);rt.shadow.scissor.set(x,y,res,res);rt.shadow.scissorTest=true;renderer.setRenderTarget(rt.shadow);renderer.clear(false,true,false);/* 陰影 LOD：解析度已看不出葉縫時，把樹冠外殼當實心畫，不必逐點查貼圖 */shFar=tx>.5;casCam.layers.set(LAYER_SHADOW);scene.overrideMaterial=shadowOpq;renderer.render(scene,casCam);if(!shFar){casCam.layers.set(LAYER_CUT);scene.overrideMaterial=shadowMat;renderer.render(scene,casCam);}shFar=false;
  }
  scene.overrideMaterial=null;
 }
@@ -78,7 +81,7 @@ let irrCursor=0,irrNear=0,vxCursor=0;
 function copyLayers(src,vol,n,size,layers){renderer.setRenderTarget(src);const t=renderer.properties.get(vol.texture).__webglTexture;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(gl.TEXTURE_3D,t);for(let i=0;i<n;i++)gl.copyTexSubImage3D(gl.TEXTURE_3D,0,0,0,layers[i],(i&3)*size,(i>>2)*size,size,size);}
 function updateVolumes(boost=1){
  _b.copy(camera.position).multiplyScalar(1/B);
- if(U.uIrrOn.value){irrPass.uniforms.uCenter.value.copy(_b);const cy=clamp(Math.floor(_b.y)-MIN_Y,0,VH-1),n=cfg.giLayers;
+ if(U.uIrrOn.value&&(boost>1||frameNo%rateK()===0)){irrPass.uniforms.uCenter.value.copy(_b);const cy=clamp(Math.floor(_b.y)-MIN_Y,0,VH-1),n=RTX.ok&&boost===1?Math.max(2,cfg.giLayers>>1):cfg.giLayers;/* 近處已由光追核心負責 */
   for(let r=0;r<boost;r++){const L=irrPass.uniforms.uLayers.value,idx=[],w=1024,h=n>4?512:256;for(let i=0;i<n;i++){let y;if(i&1){y=cy-10+(irrNear++%26);if(y<0||y>=VH)y=irrCursor++%VH;}else y=irrCursor++%VH;idx.push(y);L[i]=y+MIN_Y;}
    if(rt.irrS.width!==w||rt.irrS.height!==h)rt.irrS.setSize(w,h);rt.irrS.viewport.set(0,0,Math.min(n,4)*256,h);drawQuadRect(irrPass,rt.irrS,Math.min(n,4)*256,h,w,h);copyLayers(rt.irrS,irrVol,n,256,idx);U.uFrame.value+=boost>1?1:0;}}
  if(vxVol){vxPass.uniforms.uCenter.value.copy(_b);if(rt.vxS.width!==512)rt.vxS.setSize(512,256);const L=vxPass.uniforms.uLayers.value,idx=[];for(let i=0;i<8;i++){const y=vxCursor++%48;idx.push(y);L[i]=y;}drawQuad(vxPass,rt.vxS);copyLayers(rt.vxS,vxVol,8,128,idx);if(frameNo%2===0)genMips(vxVol.texture);}
@@ -88,8 +91,8 @@ function drawQuadRect(m,t,w,h,W,H){t.viewport.set(0,0,W,H);t.scissor.set(0,0,w,h
 /* LPV 式光傳播：CPU 上以廣度優先傳播天空可見度與燈光，再上傳為 3D 紋理 */
 const lpvField={w:40,h:28,d:40,job:null,dirty:true,last:0,tex:null,origin:null};
 function* lpvBake(ox,oy,oz){const {w,h,d}=lpvField,P=w*h,N=P*d,c=new Uint8Array(N*4),op=new Uint8Array(N),qd=new Uint8Array(N),Q=new Int32Array(N);let hd=0,tl=0;const push=i=>{if(!qd[i]){qd[i]=1;Q[tl++%N]=i;}},lights=[];
- for(let z=0;z<d;z++){for(let x=0;x<w;x++){let ex=true;for(let y=h;y<h+30&&ex;y++)if(T_OPAQUE[getWorldBlock(ox+x,oy+y,oz+z)])ex=false;for(let y=h-1;y>=0;y--){const b=getWorldBlock(ox+x,oy+y,oz+z),i=z*P+y*w+x;if(T_OPAQUE[b]){op[i]=1;ex=false;}else if(isFoliage(b)&&ex&&rand3(x,y,z,3)>.5)ex=false;if(ex){c[i*4+3]=190;push(i);}if(luminousBlocks.has(b))lights.push([i,b]);}}if(z%4===3)yield;}
- for(const [i,b] of lights){const [hex,pw]=luminousBlocks.get(b),k=Math.min(1,pw/110),o=i*4;c[o]=(hex>>16&255)*k;c[o+1]=(hex>>8&255)*k;c[o+2]=(hex&255)*k;op[i]=0;push(i);}
+ for(let z=0;z<d;z++){for(let x=0;x<w;x++){let ex=true;for(let y=h;y<h+30&&ex;y++)if(T_OPAQUE[getWorldBlock(ox+x,oy+y,oz+z)])ex=false;for(let y=h-1;y>=0;y--){const b=getWorldBlock(ox+x,oy+y,oz+z),i=z*P+y*w+x;if(T_OPAQUE[b]){op[i]=1;ex=false;}else if(isFoliage(b)&&ex&&rand3(x,y,z,3)>.5)ex=false;if(b===BLOCK.LAVA)lights.push([i,b]);if(ex){c[i*4+3]=190;push(i);}if(luminousBlocks.has(b))lights.push([i,b]);}}if(z%4===3)yield;}
+ for(const [i,b] of lights){const [hex,pw]=luminousBlocks.get(b)??plLava,k=Math.min(1,pw/110),o=i*4;c[o]=(hex>>16&255)*k;c[o+1]=(hex>>8&255)*k;c[o+2]=(hex&255)*k;op[i]=0;push(i);}
  let n=0;const st=[1,-1,w,-w,P,-P];while(hd<tl){const i=Q[hd++%N],s=i*4;qd[i]=0;const x=i%w,y=(i/w|0)%h,z=i/P|0,ok=[x<w-1,x>0,y<h-1,y>0,z<d-1,z>0];for(let k=0;k<6;k++){if(!ok[k])continue;const j=i+st[k];if(op[j])continue;const t=j*4;let ch=false;for(let q=0;q<4;q++){const v=c[s+q]-(q===3?22:25);if(v>c[t+q]){c[t+q]=v;ch=true;}}if(ch)push(j);}if(++n%1500===0)yield;}
  return{c,o:[ox,oy,oz]};}
 function lpvStep(now){const f=lpvField;if(cfg.gi!=='lpv'||chunks.size<4)return;if(!f.tex){f.tex=new THREE.Data3DTexture(new Uint8Array(f.w*f.h*f.d*4),f.w,f.h,f.d);f.tex.minFilter=f.tex.magFilter=LF;f.tex.needsUpdate=true;U.uLpv.value=f.tex;U.uLpvS.value.set(f.w,f.h,f.d);}
@@ -106,15 +109,20 @@ function planarReflection(){
 function probeStep(now){U.uProbeOn.value=cfg.probe&&probeRT?1:0;if(!cfg.probe||!probeRT)return;if(probeFace===0&&!probeDirty&&now-lastProbe<900&&probeRT.ready)return;if(probeFace===0){probeCam.position.copy(camera.position);probeCam.updateMatrixWorld(true);probeDirty=false;lastProbe=now;}const c=probeCam.children[probeFace];c.layers.set(LAYER_SHADOW);probeRT.texture.generateMipmaps=probeFace===5;forwardRender(c,probeRT,probeFace,-9999);probeFace=(probeFace+1)%6;if(!probeFace)probeRT.ready=true;U.uProbeOn.value=probeRT.ready?1:0;}
 /* ───── 區域光源選取 ───── */
 const heldLight={on:0,color:new THREE.Color(),power:0},flashLights=[];
+const plAll=[],plTop=[];let plN=0,plF=-9;const plLava=[0xff5a18,60,1.1],plCmp=(a,b)=>b.w-a.w;
+const plAdd=(n,x,y,z,r,c,pw,s)=>{U.uLPos.value[n].set(x,y,z,r);U.uLCol.value[n].set(c.r*pw,c.g*pw,c.b*pw,s);};
+/** 挑出最亮、最近的燈；清單每 3 幀更新一次，閃爍與開槍的光仍每幀計算 */
 function pickLights(t){
- const list=[],p=camera.position,R=Math.min(cfg.viewDistance,210);for(const c of chunks.values()){if(!c.lights.length||Math.hypot(c.group.position.x+32-p.x,c.group.position.z+32-p.z)>R+46)continue;for(const l of c.lights){const d=l.type===BLOCK.LAVA?[0xff5a18,60,1.1]:luminousBlocks.get(l.type);const x=(l.x+.5)*B,y=(l.y+d[2])*B,z=(l.z+.5)*B,q=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;if(q<R*R)list.push([d[1]/(q+60),x,y,z,d,l]);}}
- list.sort((a,b)=>b[0]-a[0]);const cap=Math.min(cfg.lights,MAX_LIGHTS);let n=0;const add=(x,y,z,r,c,pw,s)=>{if(n>=cap)return;U.uLPos.value[n].set(x,y,z,r);U.uLCol.value[n].set(c.r*pw,c.g*pw,c.b*pw,s);n++;};
- if(heldLight.power>0)add(p.x+Math.cos(camera.rotation.y)*1.2,p.y-.8,p.z-Math.sin(camera.rotation.y)*1.2,48,heldLight.color,heldLight.power,.5);
- for(const f of flashLights)add(f.x,f.y,f.z,f.r,f.c,f.p,1);
- for(const [,x,y,z,d,l] of list){if(n>=cap)break;const fl=d[0]===0xffd48a||d[0]===0x9be6ed||l.type===BLOCK.LAMP?1:.88+.12*Math.sin(t*9+x*1.3)*Math.sin(t*13.7+z)+.05*Math.sin(t*27+x);_col.setHex(d[0]);add(x,y,z,56,_col,d[1]*.55*fl,l.type===BLOCK.TORCH?.45:1.4);}
+ const p=camera.position,R=Math.min(cfg.viewDistance,210),cap=Math.min(cfg.lights,MAX_LIGHTS);
+ if(frameNo-plF>=3||frameNo<plF){plF=frameNo;plN=0;for(const c of chunks.values()){if(!c.lights.length||Math.hypot(c.group.position.x+32-p.x,c.group.position.z+32-p.z)>R+46)continue;for(const l of c.lights){const d=l.type===BLOCK.LAVA?plLava:luminousBlocks.get(l.type),x=(l.x+.5)*B,y=(l.y+d[2])*B,z=(l.z+.5)*B,q=(x-p.x)**2+(y-p.y)**2+(z-p.z)**2;if(q>=R*R)continue;const e=plAll[plN]??=({w:0,x:0,y:0,z:0,d:null,type:0});plN++;e.w=d[1]/(q+60);e.x=x;e.y=y;e.z=z;e.d=d;e.type=l.type;}}
+  plTop.length=plN;for(let i=0;i<plN;i++)plTop[i]=plAll[i];plTop.sort(plCmp);}
+ let n=0;
+ if(heldLight.power>0&&n<cap)plAdd(n++,p.x+Math.cos(camera.rotation.y)*1.2,p.y-.8,p.z-Math.sin(camera.rotation.y)*1.2,48,heldLight.color,heldLight.power,.5);
+ for(const f of flashLights)if(n<cap)plAdd(n++,f.x,f.y,f.z,f.r,f.c,f.p,1);
+ for(let i=0;i<plTop.length&&n<cap;i++){const {x,y,z,d,type}=plTop[i],fl=d[0]===0xffd48a||d[0]===0x9be6ed||type===BLOCK.LAMP?1:.88+.12*Math.sin(t*9+x*1.3)*Math.sin(t*13.7+z)+.05*Math.sin(t*27+x);_col.setHex(d[0]);plAdd(n++,x,y,z,56,_col,d[1]*.55*fl,type===BLOCK.TORCH?.45:1.4);}
  U.uLCount.value=n;
 }
-const _col=new THREE.Color();
+const _col=new THREE.Color(),_unj=new THREE.Matrix4(),_savP=new THREE.Matrix4();
 /* ───── 太陽、月亮、天空亮度 ───── */
 const weather={kind:'clear',rain:0,cloud:.42,target:'clear',wet:0,snow:0,flash:0,until:0,ash:0,mist:0,fog:1};
 function sunState(){
@@ -133,7 +141,27 @@ const post={focus:30,hurt:0,zoom:0};
 const sched={lv:0,cpu:6,budget:5,hold:0};
 function schedApply(){const l=cfg.sched?sched.lv:0;U.uPom.value=cfg.texStyle==='pixel'?0:Math.round(cfg.pom*[1,.75,.6,.45][l]);grassMat.uniforms.uGrassDist.value=cfg.grass*[1,.9,.75,.6][l];}
 /** 每幀結束時更新：處理器忙就少做背景工作，閒著就多做 */
-function schedCpu(ms,bg){sched.cpu=mix(sched.cpu,Math.max(0,ms-bg),.08);sched.budget=cfg.sched?clamp(1000/Math.min(cfg.targetFps,120)*.7-sched.cpu,1.5,9):5;}
+/* ───── 幀率上限與垂直同步 ─────
+   垂直同步開：跟著螢幕更新（requestAnimationFrame），每次更新只換一張完整的畫面。
+   垂直同步關：不等螢幕更新就算下一幀，操作延遲較低；瀏覽器最後仍由合成器出圖，能看到的張數不會超過螢幕更新率。 */
+const pace={hz:60,next:0,wait:false,q:[],mc:new MessageChannel(),
+ /** 補幀設為開啟時要靠螢幕更新來排時間，所以固定同步；選單、背景分頁也走同步以省電 */
+ sync(){return cfg.vsync||cfg.frameGen==='on'||document.hidden||holding||!playing();},
+ /** 這次更新要不要算圖。上限達到或超過螢幕更新率時不必限制 */
+ ok(now){const c=cfg.fpsCap;if(!c||pace.sync()&&c>=pace.hz*.97)return true;const iv=1000/c,tol=pace.sync()?500/pace.hz:.2;if(now<pace.next-tol)return false;pace.next=now-pace.next>iv*2?now+iv:pace.next+iv;return true;},
+ schedule(){if(pace.sync()){pace.drop();requestAnimationFrame(frame);}else if(!pace.wait){pace.wait=true;pace.mc.port2.postMessage(0);}},
+ drop(){for(const f of pace.q)if(f)gl.deleteSync(f);pace.q.length=0;},
+ /** 不同步時的迴圈：最多讓顯示卡排隊兩幀，避免工作堆積造成延遲或中斷連線 */
+ pump(){pace.wait=false;if(stopped)return;if(pace.sync()){pace.schedule();return;}const now=performance.now(),q=pace.q;
+  while(q.length&&(!q[0]||gl.getSyncParameter(q[0],gl.SYNC_STATUS)===gl.SIGNALED))gl.deleteSync(q.shift());
+  const left=cfg.fpsCap?pace.next-now:0;if(q.length>1||left>.2){pace.wait=true;if(left>6)setTimeout(pace.pump,left-5);else pace.mc.port2.postMessage(0);return;}
+  frame(now);if(!stopped&&!gl.isContextLost()){q.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0));gl.flush();}},
+ /** 開機時還沒開始算圖，量到的就是螢幕更新率 */
+ probe(){return new Promise(done=>{const L=[];let l=0,n=0;const end=()=>{if(L.length>5){L.sort((a,b)=>a-b);pace.hz=clamp(Math.round(1000/L[L.length>>1]),30,500);}done();},to=setTimeout(end,900),f=t=>{if(l&&t>l)L.push(t-l);l=t;if(++n<16)requestAnimationFrame(f);else{clearTimeout(to);end();}};requestAnimationFrame(f);});}};
+pace.mc.port1.onmessage=pace.pump;
+/** 實際要追的幀率：不超過上限；同步時也不必超過螢幕更新率 */
+const goalFps=()=>Math.max(30,Math.min(cfg.targetFps,cfg.fpsCap||1e9,cfg.vsync?pace.hz:1e9));
+function schedCpu(ms,bg){sched.cpu=mix(sched.cpu,Math.max(0,ms-bg),.08);sched.budget=cfg.sched?clamp(1000/Math.min(goalFps(),120)*.7-sched.cpu,1.5,9):5;}
 function schedSet(l){l=clamp(l,0,3);if(l===sched.lv)return;sched.lv=l;gpuT.n=0;schedApply();}
 /* ───── 顯示卡計時：量每一段實際花的時間，供動態解析度與效能面板使用 ───── */
 const gpuT={ext:gl.getExtension('EXT_disjoint_timer_query_webgl2'),ms:0,sec:{},q:[],free:[],cur:null,f:null,on:true,n:0};
@@ -143,44 +171,52 @@ function gpuBegin(){const T=gpuT;if(!T.ext||gl.isContextLost())return;while(T.q.
   if(!bad&&s>0&&s<2000){const k=T.n++<8?.5:.12;T.ms=mix(T.ms||s,s,k);for(const n in T.sec)if(!(n in S))S[n]=0;for(const n in S)T.sec[n]=mix(T.sec[n]??S[n],S[n],k);}}
  /* 每 4～8 幀量一次就夠；查詢會和顯示卡行程同步，不能每幀做 */T.f=T.q.length<2&&(cfg.dynRes||cfg.perf||cfg.sched)&&frameNo%(cfg.perf||T.n<12?4:8)===0?[]:null;}
 function gpuEnd(){sec(null);if(gpuT.f?.length)gpuT.q.push(gpuT.f);gpuT.f=null;}
+/** 一次設定多個 uniform */
+function Pu(p,o){for(const k in o){const v=p.uniforms[k];if(v.value&&v.value.isVector2)v.value.set(o[k][0],o[k][1]);else v.value=o[k];}return p;}
+const depthSrc={t:null,f:null,b:null};
+/** 把不透明場景的深度複製到半透明目標（目前已綁定 rt.hdr） */
+function copyDepth(){const d=renderer.properties.get(depthSrc.t).__webglTexture;if(!d)return;const s=depthSrc;s.f??=gl.createFramebuffer();const F=gl.READ_FRAMEBUFFER,o=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);gl.bindFramebuffer(F,s.f);if(s.b!==d){s.b=d;gl.framebufferTexture2D(F,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,d,0);}
+ gl.blitFramebuffer(0,0,view.RW,view.RH,0,0,view.RW,view.RH,gl.DEPTH_BUFFER_BIT,gl.NEAREST);gl.bindFramebuffer(F,o);}
 function renderFrame(now,dt){
  frameNo++;renderer.info.reset();const t=now/1000%36000;U.uFrame.value=frameNo;U.uTime.value=t;
- camera.updateMatrixWorld(true);scene.updateMatrixWorld();
+ camera.updateMatrixWorld(true);scene.updateMatrixWorld();crowdStep();
  const sameView=prevPos.distanceToSquared(camera.position)<1e-7&&prevRot.angleTo(camera.quaternion)<1e-5&&prevFov===camera.fov;still=sameView?still+1:0;prevPos.copy(camera.position);prevRot.copy(camera.quaternion);prevFov=camera.fov;
  const {RW,RH,PW,PH,W,H}=view,tmp=temporalOn();
  const ton=histOn||taaKeep?1:0,ph=clamp(Math.ceil(8/view.scale**2),16,72),i=frameNo%ph+1,jx=tmp?halton(i,2)-.5:0,jy=tmp?halton(i,3)-.5:0;
- _view.copy(camera.matrixWorldInverse);_view.elements[12]=_view.elements[13]=_view.elements[14]=0;_pj.copy(camera.projectionMatrix);const unj=_pj.clone();_pj.elements[8]-=2*jx/RW;_pj.elements[9]-=2*jy/RH;
+ _view.copy(camera.matrixWorldInverse);_view.elements[12]=_view.elements[13]=_view.elements[14]=0;_pj.copy(camera.projectionMatrix);const unj=_unj.copy(_pj);_pj.elements[8]-=2*jx/RW;_pj.elements[9]-=2*jy/RH;
  U.uJitter.value.set(jx/RW,jy/RH);U.uRes.value.set(RW,RH);U.uNF.value.set(camera.near,camera.far);U.uEye.value.copy(camera.position);
  U.uProj.value.copy(_pj);U.uIProj.value.copy(_pj).invert();U.uView.value.copy(_view);U.uVPR.value.multiplyMatrices(_pj,_view);U.uIVP.value.copy(U.uVPR.value).invert();
  VELU.uNow.value.multiplyMatrices(unj,_view);if(!ton){_pvpPrev.multiplyMatrices(unj,_view);U.uPrevEye.value.copy(camera.position);}
  VELU.uOld.value.copy(_pvpPrev);_jt.identity();_jt.elements[12]=2*jx/RW;_jt.elements[13]=2*jy/RH;U.uPVP.value.multiplyMatrices(_jt,_pvpPrev);
- {const w=waterAtPoint(camera.position.x,camera.position.y,camera.position.z);if((w!==null)!==!!U.uSub.value)resetHistory();U.uSub.value=w!==null?1:0;U.uSubY.value=w??0;}
- sunState();pickLights(t);advanceAtlas(cfg.tile>512?1:cfg.tile>256?2:4);voxelUploadStep(chunks.size<30?6:3,chunks.size<30?12:sched.budget*.4);lpvStep(now);
+ {const w=waterAtPoint(camera.position.x,camera.position.y,camera.position.z),k=w!==null?1:lavaAtPoint(camera.position.x,camera.position.y,camera.position.z)!==null?2:0;if(k!==U.uSub.value)resetHistory();U.uSub.value=k;U.uSubY.value=k===1?waterSurf(camera.position.x,camera.position.y,camera.position.z)??w:0;}
+ sunState();pickLights(t);advanceAtlas(cfg.tile>512?1:cfg.tile>256?2:4);voxelUploadStep(chunks.size<30?6:3,chunks.size<30?12:sched.budget*.4);lpvStep(now);rtStep();
  gpuBegin();sec('探針與水面');if(frameNo<8||frameNo%3===0)drawQuad(skyPass,rt.sky);
  stepSwe(dt);updateVolumes(1);sec('陰影圖');renderShadows();probeStep(now);planarReflection();
  sec('場景');
- const saved=camera.projectionMatrix.clone();camera.projectionMatrix.copy(_pj);
- renderer.setRenderTarget(gbuf);renderer.setClearColor(0,0);renderer.clear(true,true,false);renderer.render(scene,camera);
+ const saved=_savP.copy(camera.projectionMatrix);camera.projectionMatrix.copy(_pj);
+ renderer.setRenderTarget(gbuf);renderer.setClearColor(0,0);renderer.clear(true,true,false);
+ {const m=camera.layers.mask;camera.layers.set(LAYER_PRE);scene.overrideMaterial=preOpq;renderer.render(scene,camera);scene.overrideMaterial=null;camera.layers.mask=m;}
+ renderer.render(scene,camera);
  if(handScene.children.length&&handScene.visible&&post.zoom<.5){gl.depthRange(0,.3);renderer.render(handScene,camera);gl.depthRange(0,1);}
  velocityPass(handScene.children.length&&handScene.visible&&post.zoom<.5);
- const h=histFlip,h1=1-h,on=histOn?1:0,Pu=(p,o)=>{for(const k in o){const v=p.uniforms[k];if(v.value&&v.value.isVector2)v.value.set(o[k][0],o[k][1]);else v.value=o[k];}return p;};
+ const h=histFlip,h1=1-h,on=histOn?1:0;
  sec('陽光與間接光');drawQuad(sunPass,rt.sun);drawQuad(znPass,rt.zn[h]);
  giPass.uniforms.uPrevLit.value=litMRT[h1].texture[0];giPass.uniforms.uPrevOn.value=on;drawQuad(giPass,rt.giRaw);
  const gs=[view.GW,view.GH],pt=cfg.gi==='pt';drawQuad(Pu(temporalPass,{uCur:rt.giRaw.texture,uHist:rt.giH[h1].texture,uZN:rt.zn[h].texture,uPZN:rt.zn[h1].texture,uOn:on,uMaxH:pt?250:cfg.gi==='rtgi'||cfg.gi==='ssgi'?40:14,uGRes:gs}),rt.giH[h]);
  let gi=rt.giH[h],s=0;const its=cfg.gi==='rtgi'||pt?4:cfg.gi==='ssgi'?3:2;for(let k=0;k<its;k++){drawQuad(Pu(atrousPass,{uCur:gi.texture,uZN:rt.zn[h].texture,uStep:1<<k,uPT:pt?1:0}),rt.giS[s]);gi=rt.giS[s];s=1-s;}
- sec('光照與反射');const lit=litMRT[h];drawQuad(Pu(lightPass,{uGi:gi.texture,uZN:rt.zn[h].texture,uGRes:gs,uAoS:cfg.aoStrength}),lit);
+ sec('光照與反射');entStep();const lit=litMRT[h];drawQuad(Pu(lightPass,{uGi:gi.texture,uZN:rt.zn[h].texture,uGRes:gs,uAoS:cfg.aoStrength}),lit);
  let litTex=lit.texture[0];
  if(cfg.sss){drawQuad(Pu(sssPass,{uCur:litTex,uAux:lit.texture[1],uDir:[1,0]}),rt.scene);drawQuad(Pu(sssPass,{uCur:rt.scene.texture,uAux:lit.texture[1],uDir:[0,1]}),rt.sss);litTex=rt.sss.texture;}
- drawQuad(Pu(reflPass,{uLit:litTex,uAux:lit.texture[1]}),rt.refRaw);drawQuad(Pu(refTemporal,{uCur:rt.refRaw.texture,uHist:rt.refH[h1].texture,uOn:on,uGRes:[view.FW,view.FH]}),rt.refH[h]);
+ drawQuad(Pu(reflPass,{uLit:litTex,uRefSrc:litTex,uAux:lit.texture[1]}),rt.refRaw);drawQuad(Pu(refTemporal,{uCur:rt.refRaw.texture,uHist:rt.refH[h1].texture,uOn:on,uGRes:[view.FW,view.FH]}),rt.refH[h]);
  sec('霧與雲');
- const fog=U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
+ compPass.uniforms.uFarOn.value=farOn()?1:0;compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
  const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}
  const cl=cfg.clouds==='volumetric'&&!U.uSub.value;if(cl)drawQuad(Pu(cloudPass,{uHist:rt.cloud[h1].texture,uHistOn:on}),rt.cloud[h]);
  drawQuad(Pu(compPass,{uLit:litTex,uAux:lit.texture[1],uRef:rt.refH[h].texture,uRefOn:1,uCld:rt.cloud[h].texture,uCldOn:cl?1:0,uVolOn:vol?1:0}),rt.scene);
  /* 半透明：水、玻璃、粒子、外框 */sec('水與粒子');
- uOpaque.uScene.value=rt.scene.texture;renderer.setRenderTarget(rt.hdr);renderer.clear(false,true,false);drawQuad(Pu(copyPass,{uCur:rt.scene.texture}),rt.hdr);renderFluid();renderer.setRenderTarget(rt.hdr);renderer.render(transparentScene,camera);
+ uOpaque.uScene.value=rt.scene.texture;glassRefStep();drawQuad(Pu(copyPass,{uCur:rt.scene.texture}),rt.hdr);renderFluid();renderer.setRenderTarget(rt.hdr);copyDepth();renderer.render(transparentScene,camera);
  camera.projectionMatrix.copy(saved);sdsmStep();
  sec('超解析與後製');let cur=rt.hdr.texture;
  if(tmp){drawQuad(Pu(taaPass,{uCur:cur,uHist:rt.taa[h1].texture,uOn:ton,uStill:pt?still:0,uSrc:[RW,RH],uDst:[PW,PH],uPZN:rt.zn[h1].texture,uGRes:[view.GW,view.GH]}),rt.taa[h]);cur=rt.taa[h].texture;}
@@ -190,6 +226,7 @@ function renderFrame(now,dt){
  let src=cur,sw=PW,shh=PH;for(let k=0;k<7;k++){drawQuad(Pu(bloomDown,{uCur:src,uT:[1/sw,1/shh],uFirst:k?0:1}),rt.bloom[k]);src=rt.bloom[k].texture;sw=rt.bloom[k].width;shh=rt.bloom[k].height;}
  let bu=rt.bloom[6];for(let k=5;k>=0;k--){drawQuad(Pu(bloomUp,{uCur:bu.texture,uBase:rt.bloom[k].texture,uT:[1/bu.width,1/bu.height]}),rt.bloomU[k]);bu=rt.bloomU[k];}
  const sunIn=sz>.05&&sx>-.3&&sx<1.3&&sy>-.3&&sy<1.3&&!U.uSub.value;if(cfg.godrays&&sunIn)drawQuad(Pu(godPass,{uCur:rt.bloom[1].texture}),rt.god);
+ if(cfg.flare)drawQuad(Pu(flarePass,{uBloomHi:rt.bloom[2].texture}),rt.flare);
  drawQuad(Pu(lumPass,{uCur:rt.bloom[1].texture,uHist:rt.lum[h1].texture,uDt:dt,uOn:ton}),rt.lum[h]);
  const lut=LUTS[cfg.lut]??LUTS.natural,f=finalPass.uniforms;f.uLift.value.set(...lut[0]);f.uGain.value.set(...lut[1]);
  drawQuad(Pu(finalPass,{uCur:cur,uBloom:rt.bloomU[0].texture,uBloomHi:rt.bloom[2].texture,uLum:rt.lum[h].texture,uBloomK:cfg.bloom,uGodK:cfg.godrays&&sunIn?.32*sz:0,uFlareK:cfg.flare?1:0,uCA:cfg.ca,uVig:cfg.vignette,uExp:cfg.exposure,uSat:cfg.lut==='noir'?0:cfg.saturation*(cfg.lut==='vivid'?1.12:.9),uCon:cfg.contrast,uTemp:cfg.temperature,uSunVis:sunIn&&!sunBlocked&&U.uTrueSun.value.y>0?(1-smooth(U.uCloud.value,.6,.9))*sz:0,uHurt:post.hurt}),rt.ldr[0]);
@@ -197,7 +234,7 @@ function renderFrame(now,dt){
  if(cfg.aa==='fxaa'){drawQuad(Pu(fxaaPass,{uCur:ld,uT:[1/PW,1/PH]}),rt.ldr[1]);ld=rt.ldr[1].texture;}
  else if(cfg.aa==='smaa'){smaaRes.value.set(1/PW,1/PH);renderer.setRenderTarget(rt.smaaE);renderer.clear(true,false,false);smaaEdge.uniforms.tDiffuse.value=ld;drawQuad(smaaEdge,rt.smaaE);drawQuad(smaaWeight,rt.smaaW);smaaBlend.uniforms.tColor.value=ld;drawQuad(smaaBlend,rt.ldr[1]);ld=rt.ldr[1].texture;}
  let iw=PW,ih=PH;if(cfg.upscaler==='fsr'&&PW<W){drawQuad(Pu(easuPass,{uCur:ld,uIn:[PW,PH]}),rt.up);ld=rt.up.texture;iw=W;ih=H;}
- drawQuad(Pu(outPass,{uCur:ld,uIn:[iw,ih],uSharp:cfg.sharpen,uGrain:cfg.grain}),null);gpuEnd();
+ drawQuad(Pu(outPass,{uCur:ld,uIn:[iw,ih],uSharp:cfg.sharpen,uGrain:fg.run?0:cfg.grain}),fg.run?fg.target():null);if(fg.run){sec('補幀');fg.present(h1,ton,dt);}gpuEnd();
  if(shotRequest){const cb=shotRequest;shotRequest=null;renderer.domElement.toBlob(cb,'image/png');}
  _pvpPrev.multiplyMatrices(unj,_view);U.uPrevEye.value.copy(camera.position);histOn=true;taaKeep=false;histFlip=h1;
 }

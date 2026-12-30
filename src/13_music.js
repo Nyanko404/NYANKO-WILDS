@@ -28,12 +28,12 @@ function musStep(D,night){const [root,mode,bpm,lead,den,n,prog,cut]=D.S,sc=MODE[
  /* 主旋律：A A′ B 休息 */const ph=(bar%8)>>1,M=ph===2?D.B:D.A,x=ph===3&&bar%16<8?null:M[(bar%2)*n+s];if(x&&!(night&&Math.random()<.4)){let d=x[0];if(x[1]){let b=0,bd=9;for(const k of [0,2,4])for(const o of [-7,0,7]){const c=ch%7+k+o;if(Math.abs(c-d)<bd){bd=Math.abs(c-d);b=c;}}d=b;}if(ph===1&&s>n/2)d+=1;musNote(D,t+Math.random()*.01,at(d)+(night||root>64?0:12),(.050+Math.random()*.018)*(night?.75:1),lead,q?1.6:1.1,rs()*.25);}
  D.i++;D.next+=e;}
 /** 每幀呼叫：排好未來 1.2 秒的音；換區需停留數秒才換曲，來回踩邊界不會一直切 */
-function stepMusic(dt,key,un,night,t=AC.currentTime){if(!mus.bus)musicInit();const on=cfg.music>.005;mus.bus.gain.setTargetAtTime(on?cfg.music*(player.dead?.4:1):0,t,.6);mus.lp.frequency.setTargetAtTime(un?520:9000,t,.5);if(!on&&!mus.deck)return;
+function stepMusic(dt,key,un,night,t=AC.currentTime){if(!mus.bus)musicInit();const on=cfg.music>.005;mus.bus.gain.setTargetAtTime(on?cfg.music*(player.dead?.4:gameStarted&&!playing()&&screenName!=='inventory'?.55:1):0,t,cfg.music!==mus.cv?.12:.6);mus.cv=cfg.music;/* 暫停時音樂退到後面 */mus.lp.frequency.setTargetAtTime(un?520:9000,t,.5);if(!on&&!mus.deck)return;
  if(key!==mus.want){mus.want=key;mus.held=0;}else mus.held+=dt;
  const D=mus.deck;if(!on){if(D){musEnd(D,t);mus.deck=null;}}
  else if(!D)mus.deck=musDeck(key,t);
- else if(D.key!==mus.want&&mus.held>(D.key==='menu'?.5:4)&&D.i%D.S[5]===0){musEnd(D,D.next);mus.deck=musDeck(mus.want,D.next);}
+ else if(D.key!==mus.want&&mus.held>(D.key==='menu'||mus.want==='menu'?.3:4)&&D.i%D.S[5]===0){musEnd(D,D.next);mus.deck=musDeck(mus.want,D.next);}
  const E=mus.deck;if(E){if(E.next<t-.05)E.next=t+.1;/* 排程只在小節線停下來檢查換曲 */for(let k=0;k<24&&E.next<t+1.2;k++){musStep(E,night);if(E.key!==mus.want&&E.i%E.S[5]===0)break;}}
  for(let i=mus.old.length-1;i>=0;i--)if(t>mus.old[i].end){mus.old[i].g.disconnect();mus.old.splice(i,1);}}
-function musEnd(D,t){D.g.gain.cancelScheduledValues(t);D.g.gain.setTargetAtTime(0,t+.2,2.6);D.end=t+16;mus.old.push(D);}
+function musEnd(D,t){D.g.gain.cancelScheduledValues(t);D.g.gain.setTargetAtTime(0,t+.2,2.6);D.end=t+16;/* 最多同時兩首：更早的舊曲立刻收掉 */for(const o of mus.old){o.g.gain.cancelScheduledValues(t);o.g.gain.setTargetAtTime(0,t,.25);o.end=Math.min(o.end,t+2);}mus.old.push(D);}
 function musicKey(){if(!gameStarted)return'menu';const p=player.pos,x=Math.floor(p.x/B),z=Math.floor(p.z/B);return column(x,z).h*B>p.y+18?'cave':biomeCode(x,z);}

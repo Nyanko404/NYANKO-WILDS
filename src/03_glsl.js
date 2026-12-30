@@ -9,12 +9,17 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
  uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
- uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
+ uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
  uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
-const COMMON=`
+const COMMON=`/* 直接看位元判斷 NaN／Inf：Windows 的 HLSL 編譯器會把 isnan() 當成多餘而刪掉 */
+#define EB(x) (floatBitsToUint(x)&0x7fffffffu)
 precision highp float;precision highp int;precision highp sampler2D;precision highp sampler3D;precision highp sampler2DArray;
 #define PI 3.14159265359
+bool nanV(vec3 v){return any(greaterThan(EB(v),uvec3(0x7f800000u)));}
+bool nanV(vec4 v){return any(greaterThan(EB(v),uvec4(0x7f800000u)));}
+bool badV(vec4 v){return any(greaterThanEqual(EB(v),uvec4(0x7f800000u)));}
+bool badV(float v){return EB(v)>=0x7f800000u;}
 #define sat(x) clamp(x,0.,1.)
 const float BS=4.;
 uniform float uTime,uDay,uWet,uGust,uCloud,uCloudOn,uSub,uSubY,uSea,uFogD,uBiomeFog,uAsh,uMist,uFlash,uSnowing,uDust,uRainbow,uRainK,uMirror,uGlassR,uPudR,uPWave,uPFlow,uStain;uniform int uFrame;
@@ -86,11 +91,11 @@ const CLOUD_LIB=`
 uniform highp sampler3D uNoise3;
 vec4 nz3(vec3 p){return textureLod(uNoise3,p,0.);}
 const float CL0=330.,CL1=470.;
-float cloudCover(vec2 p){float n=nz3(vec3(p*.00055+uTime*.00022*uWind,.37)).r*.6+nz3(vec3(p*.0017+uTime*.0005*uWind,.71)).r*.4;return sat((n-1.+uCloud*1.05)/max(uCloud*.85,.05));}
+float cloudCover(vec2 p){float n=nz3(vec3(p*.00072+uTime*.00022*uWind,.37)).r*.55+nz3(vec3(p*.0024+uTime*.0005*uWind,.71)).r*.45;return sat((n-1.+uCloud*1.05)/max(uCloud*.52,.05));}
 float cloudDensity(vec3 p,bool hi){float h=(p.y-CL0)/(CL1-CL0);if(h<0.||h>1.)return 0.;float cv=cloudCover(p.xz);if(cv<=0.)return 0.;
  float prof=smoothstep(0.,.12,h)*smoothstep(1.,.35+cv*.3,h);vec3 q=p*vec3(.0062,.0085,.0062)+vec3(uTime*.004*uWind.x,0.,uTime*.004*uWind.y);
  float b=nz3(q).r;float d=sat((b*.75+.25)*prof*1.5-(1.-cv));if(hi&&d>0.){float e=nz3(q*4.3+vec3(0,uTime*.012,0)).g;d=sat(d-(1.-e)*.32*(1.-d));}return d*.075;}
-float cloudShadow(vec3 w){if(uCloudOn<.5)return 1.;vec3 q=w+uSunDir*((CL0+45.)-w.y)/max(uSunDir.y,.12);return mix(1.,.22,smoothstep(.12,.62,cloudCover(q.xz)))*1.;}
+float cloudShadow(vec3 w){if(uCloudOn<.5)return 1.;vec3 q=w+uSunDir*((CL0+45.)-w.y)/max(uSunDir.y,.12);return mix(1.,mix(.42,.22,smoothstep(.5,.75,uCloud)),smoothstep(.12,.62,cloudCover(q.xz)));}
 `;
 /* 體素光線追蹤：DDA + 距離場跳躍 */
 const TRACE_LIB=`
@@ -167,10 +172,12 @@ vec3 atmosphere(vec3 rd,vec3 sd,float mie){
 `;
 /* ───── 霧密度場：指數高度霧 + 低地濕氣 + 流動雜訊（以程序密度取代 VDB 稀疏檔） ───── */
 const FOG_LIB=`
+const vec3 WATER_ABS=vec3(.046,.0165,.0125);
 uniform float uFogMode;
-float fogBase(float y){return uFogD*uBiomeFog*(.00034+.0011*exp(-max(y-10.,0.)*.03));}
+float fogBase(float y){float h=max(y-10.,0.);return uFogD*uBiomeFog*(.00010+.00026*exp(-h*.009)+.0010*exp(-h*.03));}
+float fogI(float y0,float ry,float t,float k){float dy=ry*k,e=exp(-y0*k);return min(max(abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy,0.),t);}
 float fogDensity(vec3 p){float b=fogBase(p.y);float m=uMist*exp(-abs(p.y-14.)*.075)*.006;vec3 q=p*vec3(.011,.02,.011)+vec3(uTime*.012*uWind.x,uTime*.004,uTime*.012*uWind.y);float n=nz3(q).r,n2=nz3(q*2.7+.3).g;float k=smoothstep(.25,.8,n*.7+n2*.3);return b*(.55+.9*k)+m*uFogD*k*k*1.8;}
-float fogTau(vec3 ro,vec3 rd,float t){float k=.03,y0=max(ro.y-10.,0.),dy=rd.y*k,e=exp(-y0*k);float I=abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy;return uFogD*uBiomeFog*(.00034*t+.0011*min(max(I,0.),t));}
+float fogTau(vec3 ro,vec3 rd,float t){float y0=max(ro.y-10.,0.);return uFogD*uBiomeFog*(.00010*t+.00026*fogI(y0,rd.y,t,.009)+.0010*fogI(y0,rd.y,t,.03));}
 `;
 const FROX_LIB=`
 uniform sampler2D uFrox;uniform float uFroxOn;
@@ -179,7 +186,7 @@ float froxZ(float d){return sqrt(sat(d/FZ));}
 vec4 froxSample(vec2 uv,float d){float z=froxZ(d)*64.-.5;float a=clamp(floor(z),0.,63.),b=min(a+1.,63.),f=sat(z-a);uv=clamp(uv,.5/FD.xy,1.-.5/FD.xy);vec4 A=textureLod(uFrox,(vec2(mod(a,8.),floor(a/8.))+uv)/8.,0.),B=textureLod(uFrox,(vec2(mod(b,8.),floor(b/8.))+uv)/8.,0.);vec4 r=mix(A,B,f);return z<0.?mix(vec4(0,0,0,1),A,sat(z*2.+2.)):r;}
 /** 透明物件共用的霧：有 froxel 時查表，否則用解析高度霧 */
 vec3 applyFog(vec3 c,vec2 uv,vec3 rel){float d=length(rel);vec3 rd=rel/max(d,.001);
- if(uSub>.5){vec3 w=vec3(.012,.055,.066)*(.12+uDay);vec3 tr=exp(-vec3(.11,.045,.034)*d);return c*tr+w*(1.-tr);}
+ if(uSub>1.5)return mix(vec3(2.4,.42,.03),c,exp(-d*1.6));if(uSub>.5){/* 水中：紅光先被吸收，散射光由體積霧提供（含一道道水中光束） */vec3 tr=exp(-WATER_ABS*d*1.15);if(uFroxOn>.5){vec4 f=froxSample(uv,d);return c*tr*f.a+f.rgb;}float dep=max(uSubY-uEye.y-rd.y*d*.5,0.);vec3 w=vec3(.020,.095,.118)*(.05+uDay)*exp(-WATER_ABS*dep*1.6);return c*tr+w*(1.-tr);}
  if(uFroxOn>.5){vec4 f=froxSample(uv,d);return c*f.a+f.rgb;}
  if(uFogMode<.5)return c;float tau=uFogMode<1.5?uFogD*uBiomeFog*d*.0012:fogTau(uEye,rd,d);return mix(sampleSky(normalize(vec3(rd.x,abs(rd.y)*.4+.03,rd.z)),2.),c,exp(-tau));}
 `;
@@ -198,4 +205,58 @@ float depthAt(vec2 uv){return texture(gDep,uv).r;}
 Surf surfAt(ivec2 p,vec2 uv){Surf s;vec4 e=texelFetch(gEmi,p,0),a=texelFetch(gAlb,p,0),m=texelFetch(gMat,p,0),n=texelFetch(gNrm,p,0);s.cov=e.a;float k=1./max(e.a,.001);s.d=texelFetch(gDep,p,0).r;
  if(s.d>=1.&&e.a>0.){for(int i=0;i<4;i++){ivec2 o=ivec2(i==0?1:i==1?-1:0,i==2?1:i==3?-1:0);float q=texelFetch(gDep,clamp(p+o,ivec2(0),ivec2(uRes)-1),0).r;if(q<s.d)s.d=q;}}
  s.emi=e.rgb;s.alb=pow(sat(a.rgb*k),vec3(2.));s.cav=sat(a.a*k);m*=k;s.rough=clamp(m.r,.03,1.);s.metal=sat(m.g);s.micro=sat(m.b);s.kind=int(m.a*255.+.5);s.n=octD(n.xy*k);s.gn=octD(n.zw*k);s.rel=relPos(uv,s.d);s.w=s.rel+uEye;return s;}
+`;
+
+/* ───── 會動的物件的光線追蹤：兩層加速結構（上層＝肢體實例，下層＝每個肢體的三角形 BVH） ───── */
+const ENT_LIB=`
+uniform highp sampler2D uBvh,uTlas;uniform vec3 uEntLo,uEntHi;uniform int uEntN;
+struct EHit{float t;vec3 n,alb;float glow;};
+vec4 bvAt(int i){return texelFetch(uBvh,ivec2(i&1023,i>>10),0);}
+bool boxHit(vec3 o,vec3 inv,vec3 lo,vec3 hi,float tm){vec3 a=(lo-o)*inv,b=(hi-o)*inv,n=min(a,b),f=max(a,b);return max(max(n.x,n.y),max(n.z,0.))<=min(min(f.x,f.y),min(f.z,tm));}
+vec3 safeInv(vec3 d){return 1./vec3(abs(d.x)<1e-6?1e-6:d.x,abs(d.y)<1e-6?1e-6:d.y,abs(d.z)<1e-6?1e-6:d.z);}
+/** o 為相對於鏡頭的位置（世界單位）。節點依深度優先排列並附「沒打中就跳到哪」，不需要堆疊 */
+bool traceEnt(vec3 o,vec3 d,float tmax,out EHit e){
+ e.t=tmax;e.n=vec3(0,1,0);e.alb=vec3(0);e.glow=0.;if(uEntN==0||!boxHit(o,safeInv(d),uEntLo,uEntHi,tmax))return false;
+ int ht=-1,hi=0;
+ for(int i=0;i<uEntN;){
+  vec4 m=texelFetch(uTlas,ivec2(3,i),0),a=texelFetch(uTlas,ivec2(0,i),0);
+  if(m.z<0.){vec3 q=a.xyz-o;float b=dot(q,d),c=dot(q,q)-a.w,k=b*b-c;i=(c>0.&&(b<0.||k<0.||b-sqrt(max(k,0.))>e.t))?int(m.x):i+1;continue;}
+  vec4 r1=texelFetch(uTlas,ivec2(1,i),0),r2=texelFetch(uTlas,ivec2(2,i),0),O=vec4(o,1.);vec3 lo=vec3(dot(a,O),dot(r1,O),dot(r2,O)),ld=vec3(dot(a.xyz,d),dot(r1.xyz,d),dot(r2.xyz,d)),iv=safeInv(ld);
+  int n=int(m.x),end=int(m.y);
+  for(int k=0;k<160&&n<end;k++){vec4 A=bvAt(n),C=bvAt(n+1);if(!boxHit(lo,iv,A.xyz,C.xyz,e.t)){n=int(A.w);continue;}
+   if(C.w>=0.){int s=int(C.w),q=s&7;s>>=3;for(int j=0;j<q;j++,s+=3){vec3 v=bvAt(s).xyz,e1=bvAt(s+1).xyz,e2=bvAt(s+2).xyz,P=cross(ld,e2);float D=dot(e1,P);if(abs(D)<1e-12)continue;D=1./D;vec3 T=lo-v;float u=dot(T,P)*D;if(u<0.||u>1.)continue;vec3 Q=cross(T,e1);float w=dot(ld,Q)*D;if(w<0.||u+w>1.)continue;float t=dot(e2,Q)*D;if(t>.01&&t<e.t){e.t=t;ht=s;hi=i;}}}
+   n+=2;}
+  i++;
+ }
+ if(ht<0)return false;
+ vec4 v=bvAt(ht),e1=bvAt(ht+1),e2=bvAt(ht+2);vec3 n=cross(e1.xyz,e2.xyz);e.n=normalize(n.x*texelFetch(uTlas,ivec2(0,hi),0).xyz+n.y*texelFetch(uTlas,ivec2(1,hi),0).xyz+n.z*texelFetch(uTlas,ivec2(2,hi),0).xyz);if(dot(e.n,d)>0.)e.n=-e.n;
+ int c=int(v.w);e.alb=vec3(c>>16&255,c>>8&255,c&255)/255.;e.alb*=e.alb*texelFetch(uTlas,ivec2(3,hi),0).z;e.glow=e1.w;return true;}
+`;
+/* ───── 高反射表面共用：先追世界求命中點，畫面裡看得到就直接借用算好的顏色 ───── */
+const REFL_LIB=ENT_LIB+`
+uniform sampler2D uRefSrc;uniform sampler2DArray uAtlasS;
+float scrEdge(vec2 k){vec2 e=min(k,1.-k);return smoothstep(0.,.06,min(e.x,e.y));}
+/** 命中點若正好在畫面上，回傳可借用的程度 */
+float reuse(vec3 rel,vec3 R,float tol,out vec3 c){c=vec3(0);vec3 k=project(rel);if(k.z<.12||any(lessThan(k.xy,vec2(.002)))||any(greaterThan(k.xy,vec2(.998))))return 0.;float zd=textureLod(gDep,k.xy,0.).r;if(zd>=1.||abs(linZ(zd)-k.z)>tol+k.z*.004||dot(octD(textureLod(gNrm,k.xy,0.).zw),R)>.3)return 0.;c=textureLod(uRefSrc,k.xy,0.).rgb;return scrEdge(k.xy);}
+/** 體素裡沒有的東西（草、半磚、門）用短程螢幕步進補上 */
+float ssShort(vec3 o,vec3 R,float mx,float jit,out vec3 c){c=vec3(0);float t=.08+.06*jit,pt=0.;for(int i=0;i<REFL_SS;i++){if(t>mx)return 0.;vec3 k=project(o+R*t);if(k.z<.12||any(lessThan(k.xy,vec2(.002)))||any(greaterThan(k.xy,vec2(.998))))return 0.;float dz=k.z-linZ(textureLod(gDep,k.xy,0.).r);
+  if(dz>0.){float lo=pt,hi=t;for(int j=0;j<4;j++){float m=(lo+hi)*.5;vec3 q=project(o+R*m);if(q.z-linZ(textureLod(gDep,q.xy,0.).r)>0.)hi=m;else lo=m;}k=project(o+R*hi);float zd=textureLod(gDep,k.xy,0.).r;if(zd<1.&&abs(k.z-linZ(zd))<.10+hi*.02&&dot(octD(textureLod(gNrm,k.xy,0.).zw),R)<.2&&(REFL_LIT==1||textureLod(gMat,k.xy,0.).g<.5)){c=textureLod(uRefSrc,k.xy,0.).rgb;return scrEdge(k.xy);}}
+  pt=t;t=t*REFL_SG+.05;}return 0.;}
+/** w：世界座標；gn：幾何法線；回傳顏色與第一次命中的距離（世界單位） */
+vec4 reflWorld(vec3 w,vec3 gn,vec3 R,float rough,float far,float r){
+ vec3 o=w/BS+gn*.006,thr=vec3(1),c=vec3(0);float first=-1.;
+ for(int b=0;b<REFL_BOUNCE;b++){
+  Hit k;EHit e;bool h=trace(o,R,far,80,true,k);float tm=(h?k.t:far)*BS;bool eh=traceEnt(o*BS-uEye,R,tm,e);if(eh)tm=e.t;if(first<0.)first=eh||h?tm:240.;
+  vec3 rel=o*BS-uEye,sc;
+  if(b==0){float f=ssShort(rel,R,min(tm-.6,60.),r,sc);if(f>.5){c=sc;break;}}
+  if(!eh&&!h){c+=thr*sampleSky(R,rough*3.);break;}
+  vec3 n=eh?e.n:k.n,p=o+R*tm/BS,alb,emi=vec3(0);bool mir=false;
+  if(eh){alb=e.alb;emi=alb*e.glow*3.;}
+  else{float lod=min(6.,max(0.,rough-.05)*7.+k.t*.02);alb=albedoOf(k,p,lod);emi=emissionOf(k,alb,true);mir=textureLod(uAtlasS,tileUV(hitTile(k),faceUV(n,sat(p-vec3(k.c)))),lod+uTexLod+1.).b>.6;}
+  if(mir&&b+1<REFL_BOUNCE){/* 金屬照出金屬：帶著金屬色繼續追 */thr*=alb+(1.-alb)*pow(1.-sat(-dot(R,n)),5.);if(luma(thr)<.03)break;R=reflect(R,n);o=p+n*.006;far*=.7;rough=max(rough,.05);continue;}
+  float f=mir&&REFL_LIT==0?0.:reuse(rel+R*tm,R,.12+tm*.004,sc);
+  if(f<.98){vec3 q=p+n*.004,L=vec3(0);float nl=dot(n,uSunDir);if(nl>0.&&luma(uSunE)>.001&&!occluded(q,uSunDir,90.,48))L=uSunE*nl*cloudShadow(p*BS);ivec3 ce=eh?ivec3(floor(p+n*.2)):k.c+ivec3(n);vec4 ir=irrAt(ce);if(ir.a<.5&&eh)ir=irrAt(ce+ivec3(0,1,0));L+=ir.rgb+localAt(p*BS,n,r);
+   if(mir)L=mix(L,sampleSky(reflect(R,n),2.)*sat(luma(ir.rgb)*2.),.6);sc=mix(alb*L+emi,sc,f);}
+  c+=thr*sc;break;}
+ return vec4(c,first);}
 `;
