@@ -168,10 +168,12 @@ function cutRange(r,s,c,g,m){const u=g.userData.cut;if(!u)return;const sh=m===sh
 function cutDone(r,s,c,g,m){mdOn=false;if(g.userData.cut)g.setDrawRange(0,Infinity);}
 function setCut(m){const u=m.geometry.userData.cut;if(u){m.onBeforeRender=cutRange;m.onAfterRender=cutDone;}if(u&&u[1])m.layers.enable(LAYER_CUT);else m.layers.disable(LAYER_CUT);return m;}
 /** 深層要不要建網格：人在附近，或人也到了地下。其餘區塊只建地表，省下約三分之二的頂點與記憶體 */
-const deepNeed=(c,m=0)=>{const p=camera.position,d=Math.hypot((c.cx+.5)*CHUNK-p.x,(c.cz+.5)*CHUNK-p.z);return d<112+m||p.y<(c.deepY+14)*B+m&&d<320+m;};
-let deepT=0;
+const deepNeed=(c,m=0)=>{const p=camera.position,d=Math.hypot((c.cx+.5)*CHUNK-p.x,(c.cz+.5)*CHUNK-p.z);return d<112+m||p.y<(c.deepY+14)*B+m&&d<Math.max(320,cfg.viewDistance+CHUNK*1.5)+m;};
+let deepT=0,hallRev=0;
 /** 每隔幾幀挑一個最近、該補上深層的區塊，交給背景協程慢慢建 */
-function stepDeep(){if(building||deepT++%4)return;let best=null,bd=1e9;for(const c of chunks.values())if(!c.deepOn&&deepNeed(c)){const d=(c.cx*CHUNK-camera.position.x)**2+(c.cz*CHUNK-camera.position.z)**2;if(d<bd){bd=d;best=c;}}
+/* 人在地底時深層優先於新區塊，也不再隔幀等待：眼前缺一塊岩壁就會直接看穿 */
+const deepIn=()=>camera.position.y<-20*B;
+function stepDeep(){if(building||deepT++%4&&!deepIn())return;let best=null,bd=1e9;for(const c of chunks.values())if(!c.deepOn&&deepNeed(c)){const d=(c.cx*CHUNK-camera.position.x)**2+(c.cz*CHUNK-camera.position.z)**2;if(d<bd){bd=d;best=c;}}
  if(best)building={deep:best,k:null,it:deepGenMesh(best)};}
 function* deepGenMesh(c){c.deepOn=true;yield* meshGen(c,c.cx,c.cz,bgSolid,bgGlass);buildLavaMesh(c,c.cx,c.cz);c.group.updateMatrixWorld(true);return null;}
 /** 立刻建好整個網格（玩家改變方塊時） */
@@ -213,7 +215,7 @@ function* meshGen(chunk,cx,cz,solidGeo,glassGeo,mask=65535){
   }if(worldGen>1)seaDecor(solidGeo,g,x,z,x0,z0,tufts);}
  Object.assign(r,{ve:solidGeo.n,ge:glassGeo.n,lights:lights.slice(n0[0]),reflectors:reflectors.slice(n0[1]),emit:emit.slice(n0[2]),doors:doors.slice(n0[3]),tufts:Float32Array.from(tufts.slice(n0[4])),leaves:leafRow(chunk,z),mir,high});for(const l of r.leaves)leaves.push(l);mir||=mir0;high=Math.max(high,high0);rows.R.push(r);yield;}
  if(kS.length)solidGeo.takeIndex(oS,kS);if(kG.length)glassGeo.takeIndex(oG,kG);
- solidGeo.deepY=(dY+.01)*B;const built=solidGeo.build();built.userData.deepY=dY*B;chunk.high=high;yield;/* 以下一次做完，中途不會留下半成品 */
+ solidGeo.deepY=(dY+.01)*B;const built=solidGeo.build();built.userData.deepY=dY*B;chunk.high=high;yield;if(!lowY&&!chunk.deepRdy){chunk.deepRdy=true;hallRev++;}/* 以下一次做完，中途不會留下半成品 */
  if(chunk.solid)chunk.solid.geometry.dispose();else{chunk.solid=new THREE.Mesh(undefined,blockMat);chunk.solid.layers.enable(LAYER_SHADOW);chunk.solid.layers.enable(LAYER_PRE);chunk.solid.matrixAutoUpdate=false;chunk.solid.userData.ch=chunk;chunk.group.add(chunk.solid);}
  chunk.solid.geometry=built;setCut(chunk.solid);chunk.lights=lights;chunk.reflectors=reflectors;chunk.emitters=chunk.emBase=emit;chunk.leaves=leaves;chunk.rows=rows;if(doors.length||chunk.doors?.length)doorsDirty=true;chunk.doors=doors;
  if(chunk.glass){glassN--;transparentScene.remove(chunk.glass);chunk.glass.geometry.dispose();chunk.glass=null;}
@@ -310,7 +312,7 @@ function updateChunks(force=false){
 }
 /** 每幀在時間預算內建立區塊 */
 let building=null;
-function buildChunkStep(budget=6){const t=performance.now();stepDeep();do{let job=building;if(job&&(job.deep?chunks.get(chunkKey(job.deep.cx,job.deep.cz))!==job.deep:!wanted.has(job.k)||chunks.has(job.k))){dropPart(job);job=building=null;}if(!job){job=queue.shift();if(!job)return;if(!wanted.has(job.k)||chunks.has(job.k))continue;job.it=createGen(job.x,job.z,job);building=job;}
+function buildChunkStep(budget=6){const t=performance.now();stepDeep();do{let job=building;if(job&&(job.deep?chunks.get(chunkKey(job.deep.cx,job.deep.cz))!==job.deep:!wanted.has(job.k)||chunks.has(job.k))){dropPart(job);job=building=null;}if(!job&&deepIn()){stepDeep();job=building;}if(!job){job=queue.shift();if(!job)return;if(!wanted.has(job.k)||chunks.has(job.k))continue;job.it=createGen(job.x,job.z,job);building=job;}
  const r=job.it.next();if(!r.done)continue;building=null;if(job.deep)continue;const c=r.value;chunkRev++,chunks.set(job.k,c);if(job.stale){c.air=null;c.wDirty=true;remesh(c);}if(lavaFlows.has(job.k))for(const key of lavaFlows.get(job.k).keys())queueLavaAround(...blockCoordinates(key));const flow=waterFlows.get(job.k);if(flow)for(const key of flow.keys())queueWaterAround(...blockCoordinates(key));}while(performance.now()-t<budget);}
 function getGround(x,z,fromWorldY=NaN){const bx=Math.floor(x/B),bz=Math.floor(z/B),start=Number.isFinite(fromWorldY)?Math.ceil(fromWorldY/B-1e-6)-1:heightBlock(bx,bz)+14;for(let y=start;y>=MIN_Y;y--){const id=getWorldBlock(bx,y,bz);if(passable(id))continue;if(!MODEL[id])return(y+1)*B;let h=-1;const u=x/B-bx,w=z/B-bz;for(const b of boxesAt(id,bx,y,bz))if(u>=b[0]&&u<=b[3]&&w>=b[2]&&w<=b[5])h=Math.max(h,b[4]);if(h>=0)return(y+h)*B;}return MIN_Y*B;}
 

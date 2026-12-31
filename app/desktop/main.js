@@ -3,8 +3,8 @@ const {app,BrowserWindow,Menu,ipcMain,protocol,screen,session,shell}=require('el
 const fs=require('fs'),path=require('path'),{spawn}=require('child_process');
 const WWW=path.join(__dirname,'www'),/* d3d12：經由 D3D11On12 交給 Direct3D 12 驅動繪圖 */APIS=['d3d12','d3d11','vulkan'],ANG={d3d12:'d3d11on12',d3d11:'d3d11',vulkan:'vulkan'};
 /* 自動測試：--bench 依序以各種繪圖介面開啟並量測。使用獨立的資料夾，不會碰到玩家的存檔與設定 */
-/* [介面, DLSS, 完整項目, 不限幀率] */const BL=[['d3d11',1,1],['d3d12',1,1],['vulkan',0,0,1],['d3d11',0,1,1],['d3d12',0,0,1]],BA=process.argv.find(a=>/^--bench(=\d+)?$/.test(a)),BI=BA?+(BA.split('=')[1]||0):-1,BE=BL[BI];
-app.setName('NYANKO WILDS');app.setPath('userData',process.env.NYANKO_DATA||path.join(app.getPath('appData'),BE?'NYANKO WILDS bench':'NYANKO WILDS'));
+/* [介面, DLSS, 完整項目, 不限幀率] *//* --rtxtest：只測 DLSS（各模式、各倍率補幀、反覆開關補幀）與逐項光線追蹤，第二輪關閉 DLSS 作對照 */const RT_T=process.argv.includes('--rtxtest'),BL=RT_T?[['d3d12',1,2],['d3d12',0,3,1]]:[['d3d11',1,1],['d3d12',1,1],['vulkan',0,0,1],['d3d11',0,1,1],['d3d12',0,0,1]],BA=process.argv.find(a=>/^--bench(=\d+)?$/.test(a)),BI=BA?+(BA.split('=')[1]||0):-1,BE=BL[BI];
+app.setName('NYANKO WILDS');app.setPath('userData',process.env.NYANKO_DATA||path.join(app.getPath('appData'),BE?RT_T?'NYANKO WILDS rtxtest':'NYANKO WILDS bench':'NYANKO WILDS'));
 if(!app.requestSingleInstanceLock())app.exit(0);
 const SET=path.join(app.getPath('userData'),'desktop.json');
 /* Linux：由 app/linux 的啟動腳本設定，圖形 DLL 已換成 DXVK 與 vkd3d-proton */const WINE=!!process.env.NYANKO_WINE;
@@ -69,9 +69,10 @@ const VK={8:'Backspace',9:'Tab',13:'Return',16:'Shift',17:'Control',18:'Alt',20:
 const vkey=v=>VK[v]||(v>=48&&v<=57||v>=65&&v<=90?String.fromCharCode(v):v>=96&&v<=105?'num'+(v-96):v>=112&&v<=123?'F'+(v-111):'');
 /** 顯示程式的一行事件。滑鼠鎖定時整行交給頁面；選單中轉成一般的滑鼠與鍵盤輸入 */
 let mb=0,lastDn=[0,0,0,0],clicks=1;
+/* 自動測試：每秒統計離屏畫面的張數、丟掉的張數，以及交給顯示程式到收回的時間 */const pT=new Map(),pS={p:0,d:0,h:0,n:0,g:0,l:0};if(BE)setInterval(()=>{if(win&&!win.isDestroyed())win.webContents.send('dx','T '+JSON.stringify({p:pS.p,d:pS.d,h:+(pS.h/(pS.n||1)).toFixed(1),g:Math.round(pS.g)}));pS.p=pS.d=pS.h=pS.n=pS.g=0;},1000);
 function dxLine(l){
   const a=l.split(' '),t=a[0],n=a.slice(1).map(Number),c=win&&!win.isDestroyed()?win.webContents:null;
-  if(t==='R'){dxFree(n[0]);return;}if(t==='S'&&!shown&&/"real":(?!0\.0\b)/.test(l))shown=true;if(t==='X'){app.quit();return;}if(!c)return;const k=dxInfo?.k||1;
+  if(t==='R'){if(BE){const s=pT.get(n[0]);if(s){pT.delete(n[0]);pS.h+=performance.now()-s;pS.n++;}}dxFree(n[0]);return;}if(t==='S'&&!shown&&/"real":(?!0\.0\b)/.test(l))shown=true;if(t==='X'){app.quit();return;}if(!c)return;const k=dxInfo?.k||1;
   if(t==='A'||t==='S'||t==='M'||t==='E'||t==='D'||dxLock&&t!=='P'){if(t==='F'&&!n[0])dxLock=false;c.send('dx',l);return;}
   const mods=[...(mb&1?['leftButtonDown']:[]),...(mb&2?['middleButtonDown']:[]),...(mb&4?['rightButtonDown']:[])];
   if(t==='P')c.sendInputEvent({type:'mouseMove',x:n[0]/k,y:n[1]/k,modifiers:mods});
@@ -104,7 +105,7 @@ function openDx(){
     webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,sandbox:true,nodeIntegration:false,spellcheck:false,backgroundThrottling:false,devTools:!!process.env.NYANKO_DEV,offscreen:{useSharedTexture:true,deviceScaleFactor:k}}});
   const c=win.webContents;c.setWindowOpenHandler(()=>({action:'deny'}));c.on('will-navigate',e=>{if(!e.url.startsWith('app://game/'))e.preventDefault();});
   if(process.env.NYANKO_LOG)c.on('console-message',e=>console.log('[頁面]',e.message));
-  c.setFrameRate(60);c.on('paint',(e)=>{const t=e.texture;if(!t)return;if(t.textureInfo.widgetType==='popup'){t.release();return;}const H=t.textureInfo.handle?.ntHandle??t.textureInfo.sharedTextureHandle;if(!dx||!H||dxTex.size>7){t.release();return;}texN++;
+  c.setFrameRate(60);c.on('paint',(e)=>{const t=e.texture;if(!t)return;if(t.textureInfo.widgetType==='popup'){t.release();return;}const H=t.textureInfo.handle?.ntHandle??t.textureInfo.sharedTextureHandle;if(!dx||!H||dxTex.size>7){pS.d++;t.release();return;}texN++;if(BE){const w=performance.now();pS.p++;pS.g=Math.max(pS.g,w-pS.l);pS.l=w;pT.set(dxId+1,w);}
     const id=++dxId;dxTex.set(id,t);dxSay(`F ${id} ${(H.length>=8?H.readBigUInt64LE(0):BigInt(H.readUInt32LE(0))).toString(16)}`);});
   c.on('cursor-changed',(e,t)=>dxSay('C '+(t==='hand'?1:t==='text'?2:0)));
   c.on('render-process-gone',(e,d)=>{if(d.reason!=='clean-exit'&&!bye)fallback('頁面程序結束');});
@@ -125,8 +126,8 @@ function drsFix(){if(drsBusy)return;drsBusy=true;let p;const end=c=>{if(!drsBusy
   try{p=spawn(DXE,['--drs-fix','--log',path.join(app.getPath('userData'),'drs.log')],{windowsHide:true,stdio:'ignore',cwd:path.dirname(DXE)});}catch(e){end(e.message);return;}
   p.on('error',e=>end(e.message));p.on('close',end);setTimeout(()=>{if(drsBusy){try{p.kill();}catch{/* 已結束 */}end('逾時');}},15000);}
 const bLog=m=>{try{fs.appendFileSync(path.join(app.getPath('userData'),'bench.txt'),new Date().toISOString().slice(11,19)+' '+m+'\n');}catch{/* 寫不進去就算了 */}};
-let bDone=false;function bNext(){if(!BE||bDone)return;bDone=true;bye=true;stopRt();stopDx();const n=BI+1;if(BL[n])app.relaunch({args:process.argv.slice(1).filter(a=>!a.startsWith('--bench')).concat('--bench='+n)});else bLog('全部測試完成');setTimeout(hardExit,600);}
-if(BE){if(BI===0)try{fs.rmSync(path.join(app.getPath('userData'),'bench.txt'),{force:true});}catch{/* 沒有舊檔 */}bLog(`===== ${BI+1}／${BL.length}　${BE[0]}　DLSS ${BE[1]?'開':'關'} =====`);setTimeout(()=>{bLog('逾時，跳到下一項');bNext();},240000);}
+let bDone=false;function bNext(){if(!BE||bDone)return;bDone=true;bye=true;stopRt();stopDx();const n=BI+1;if(BL[n])app.relaunch({args:process.argv.slice(1).filter(a=>!a.startsWith('--bench')).concat('--bench='+n)});else{bLog('全部測試完成');if(RT_T)try{fs.writeFileSync(path.join(app.getPath('userData'),'done.txt'),'ok');}catch{/* 批次檔會改用逾時 */}}setTimeout(hardExit,600);}
+if(BE){if(BI===0)try{fs.rmSync(path.join(app.getPath('userData'),'bench.txt'),{force:true});}catch{/* 沒有舊檔 */}bLog(`===== ${BI+1}／${BL.length}　${BE[0]}　DLSS ${BE[1]?'開':'關'} =====`);setTimeout(()=>{bLog('逾時，跳到下一項');bNext();},RT_T?600000:240000);}
 ipcMain.on('bench',async(e,t,m)=>{if(!BE)return;if(t==='log')bLog(m);else if(t==='next')bNext();else if(t==='shot'&&win&&!win.isDestroyed()){try{const i=await win.webContents.capturePage();fs.writeFileSync(path.join(app.getPath('userData'),`bench-${BI+1}${m}.jpg`),i.toJPEG(82));}catch(x){bLog('截圖失敗 '+x.message);}}});
 ipcMain.on('log',(e,m)=>rtLog('遊戲：'+String(m).slice(0,300)));
 ipcMain.on('dx-mode',(e,v)=>{st.dx=v;st.dxTry=0;save();});
@@ -150,7 +151,7 @@ function open(){
 }
 app.on('second-instance',()=>{if(win&&!dxInfo){if(win.isMinimized())win.restore();win.focus();}});
 app.on('window-all-closed',()=>app.quit());app.on('will-quit',e=>{e.preventDefault();hardExit();});
-ipcMain.on('info',e=>{e.returnValue={bench:BE?{n:BI,full:!!BE[2]}:null,api:st.api,eff:EFF,unlock:st.unlock,hz:screen.getPrimaryDisplay().displayFrequency||60,note:st.note||(WINE?WINE_ZH[EFF]:''),rt:rtMsg,dx:dxInfo,dxWant:st.dx,dxWhy};});
+ipcMain.on('info',e=>{e.returnValue={bench:BE?{n:BI,full:!!BE[2],mode:BE[2]|0,quick:process.argv.includes('--dlssonly')}:null,api:st.api,eff:EFF,unlock:st.unlock,hz:screen.getPrimaryDisplay().displayFrequency||60,note:st.note||(WINE?WINE_ZH[EFF]:''),rt:rtMsg,dx:dxInfo,dxWant:st.dx,dxWhy};});
 ipcMain.handle('set',(e,o)=>{if(APIS.includes(o?.api))st.api=o.api;if(typeof o?.unlock==='boolean')st.unlock=o.unlock;save();return{api:st.api,unlock:st.unlock};});
 ipcMain.on('ready',()=>{upOk=true;if(dxInfo)setTimeout(()=>{if(!shown&&dx&&!bye)apiFail('顯示程式收不到遊戲畫面');},15000);if(st.trying||st.dxTry||st.tryN){st.trying='';st.tryN=0;st.dxTry=0;save();}});
 /* 顯示卡程序中斷：還沒進主選單就直接換回 Direct3D 11；遊戲中第二次中斷才換 */

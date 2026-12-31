@@ -24,7 +24,7 @@ async function enterWorld(f){touchFull();
   const all=Math.max(1,wanted.size),have=()=>{let n=0;for(const k of wanted)if(chunks.has(k))n++;return n;};
   while(queue.length&&performance.now()-t0<20000){buildChunkStep(24);voxelUploadStep(4);const n=have();say(`正在產生地形 ${n}／${all}`);bar(.6*n/all);await wait(0);if(gl.isContextLost())throw new Error('lost');}
   for(let i=0;i<400&&voxDirty.size;i++){voxelUploadStep(4,12);if(i%4===3)await wait(0);}
-  /* 遠景也先算好，開玩後才不必邊走邊補 */if(cfg.farLand){let tot=1;const f0=performance.now();stepFar(1);while((farWant.length||farJob)&&performance.now()-f0<9000){stepFar(24);const r=farWant.length+1;tot=Math.max(tot,r);say(`正在產生遠景 ${tot-r}／${tot}`);bar(.6+.15*(1-r/tot));await wait(0);}}
+  /* 遠景也先算好，開玩後才不必邊走邊補 */{const h0=performance.now();stepHall(1);while(hallBusy()&&performance.now()-h0<4000){stepHall(24);await new Promise(r=>setTimeout(r));}}if(cfg.farLand){let tot=1;const f0=performance.now();stepFar(1);while((farWant.length||farJob)&&performance.now()-f0<9000){stepFar(24);const r=farWant.length+1;tot=Math.max(tot,r);say(`正在產生遠景 ${tot-r}／${tot}`);bar(.6+.15*(1-r/tot));await wait(0);}}
   /* 先畫幾幀：陰影、間接光與各種物件的繪圖路徑都走過一次 */say('正在準備光影');uploadGeos(treeGeos(scene));const gs=gameStarted;let t=performance.now(),m=null,slow=0;lastT=t;
   try{const d=camF(),p=player.pos;m=addMob('cow',p.x+d.x*9,p.y,p.z+d.z*9)??mobs[mobs.length-1];
    for(let i=0;i<14;i++){eye();putWarm=i<4;if(i===4&&m){const q=mobs.indexOf(m);if(q>=0)removeMob(q);m=null;}t+=16;gameStarted=true;frame(t,true);slow=await gpuIdle();bar(.75+.25*(i+1)/14);await wait(0);if(slow>400&&i>4)break;}

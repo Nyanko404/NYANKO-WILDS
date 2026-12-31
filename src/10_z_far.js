@@ -7,18 +7,19 @@
 const FAR_R={low:[0,160,288],medium:[96,208,360],high:[160,304,460],ultra:[224,400,540]};
 const farMask=new THREE.DataTexture(new Uint8Array(64*64),64,64,THREE.RedFormat,THREE.UnsignedByteType);farMask.wrapS=farMask.wrapT=THREE.RepeatWrapping;farMask.minFilter=farMask.magFilter=THREE.NearestFilter;farMask.unpackAlignment=1;
 /* fp.xyz：以 1/8 單位存的座標；fp.w：朝向 3 位元＋所屬區塊 4＋4 位元＋上方是否有遮蔽 1 位元。fc：染色與貼圖層 */
-const farMat=mat({uniforms:{uAtlasC:blockMat.uniforms.uAtlasC,uMask:u(farMask)},vs:`attribute vec4 fp;attribute vec4 fc;uniform sampler2D uMask;varying vec3 vW,vT;flat varying vec4 vI;void main(){vec3 o=modelMatrix[3].xyz,w=fp.xyz*.125+o;int k=int(fp.w+.5);vW=w;vT=fc.rgb;vI=vec4(floor(fc.a*255.+.5),float(k&7),float(k>>11&1),0.);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
+const farMk=(M,K)=>mat({uniforms:{uAtlasC:blockMat.uniforms.uAtlasC,uMask:u(M),uHk:u(K)},vs:`attribute vec4 fp;attribute vec4 fc;uniform sampler2D uMask;varying vec3 vW,vT;flat varying vec4 vI;void main(){vec3 o=modelMatrix[3].xyz,w=fp.xyz*.125+o;int k=int(fp.w+.5);vW=w;vT=fc.rgb;vI=vec4(floor(fc.a*255.+.5),float(k&7),float(k>>11&1),0.);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
  /* 每個面都知道自己屬於哪個區塊；已有近景的整個面在這裡就收掉，像素階段不用丟棄，才能提前做深度剔除 */if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k>>3&15,k>>7&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,
- fs:COMMON+GOUT+`uniform sampler2DArray uAtlasC;varying vec3 vW,vT;flat varying vec4 vI;void main(){float id=vI.x,f=vI.y;
+ fs:COMMON+GOUT+`uniform float uHk;uniform sampler2DArray uAtlasC;varying vec3 vW,vT;flat varying vec4 vI;void main(){float id=vI.x,f=vI.y;
  vec3 n=f<.5?vec3(0,1,0):f<1.5?vec3(1,0,0):f<2.5?vec3(-1,0,0):f<3.5?vec3(0,0,1):f<4.5?vec3(0,0,-1):vec3(0,-1,0);if(f>5.5){n=normalize(cross(dFdx(vW),dFdy(vW)));if(dot(n,vW-uEye)>0.)n=-n;}
  vec3 a;float r=.92,k=0.,cv=mix(1.,.62,vI.z);
  /* 材質與近景同一張，靠 mipmap 自然變平 */vec3 q=mod(vW,${CHUNK}.)/BS,an=abs(n);vec2 uv=an.y>.5?q.xz:an.x>.5?q.zy:q.xy;vec3 g=vW/BS;vec2 gu=an.y>.5?g.xz:an.x>.5?g.zy:g.xy;vec2 d1=dFdx(gu),d2=dFdy(gu);
  bool lf=${[...new Set(Object.keys(names).map(Number).filter(i=>isFoliage(i)).map(i=>TILE_OF[i]))].map(i=>`id==${i}.`).join('||')};if(lf){d1*=2.;d2*=2.;}
  vec4 c=textureGrad(uAtlasC,vec3(uv,id-1.),d1,d2);a=c.rgb*c.rgb*(id>${T.TL_SQ-.5}?mix(vec3(1),vT*1.9922,sat(c.a*2.-1.)):vT*1.9922);vec3 e=vec3(0);if(id==${TILE_OF[BLOCK.LAVA]}.)e=vec3(2.6,.55,.04);
- if(lf){k=1.;a*=.72;n=normalize(n+vec3(0,.6,0));}gout(e,n,n,a*mix(1.,.8,vI.z),cv,r,0.,1.,k);}`});
+ if(uHk>.5){cv=.25;if(${[BLOCK.GLOWSTONE,BLOCK.SEA_LANTERN].map(i=>`id==${TILE_OF[i]}.`).join('||')})e=a*3.;}
+ if(lf){k=1.;a*=.72;n=normalize(n+vec3(0,.6,0));}gout(e,n,n,a*mix(1.,.8,vI.z),cv,r,0.,1.,k);}`}),farMat=farMk(farMask,0);
 /* 遠海：和近海用同一支水面著色器（折射、吸收、反射一致），只是沒有起伏的頂點 */
-const farWater=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,uMask:u(farMask)},vs:`attribute vec4 fp;uniform sampler2D uMask;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;void main(){vec3 o=modelMatrix[3].xyz,w=vec3(fp.x*4.+o.x,${((SEA+.9)*B).toFixed(3)},fp.y*4.+o.z);int k=int(fp.z+.5);vW=w;vFlat=w.y;vRel=w-uEye;vN=vec3(0,1,0);vWt=0.;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
- if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k&15,k>>4&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,fs:WATER_FS},{WATER_RT:0,WATER_SSR:0});
+const farWk=M=>mat({side:THREE.DoubleSide,uniforms:{...uOpaque,uMask:u(M)},vs:`attribute vec4 fp;uniform sampler2D uMask;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;void main(){vec3 o=modelMatrix[3].xyz,w=vec3(fp.x*4.+o.x,${((SEA+.9)*B).toFixed(3)}+o.y,fp.y*4.+o.z);int k=int(fp.z+.5);vW=w;vFlat=w.y;vRel=w-uEye;vN=vec3(0,1,0);vWt=0.;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
+ if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k&15,k>>4&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,fs:WATER_FS},{WATER_RT:0,WATER_SSR:0}),farWater=farWk(farMask);
 /** 把水面格子（每區塊 n×n 格）併成矩形；W 為 1 表示有水 */
 function farSea(W,N,C){const n=CS/C,P=[];for(let cj=0;cj<(N-2)/n;cj++)for(let ci=0;ci<(N-2)/n;ci++)for(let j=0;j<n;j++)for(let i=0;i<n;i++){const o=(cj*n+j+1)*N+ci*n+i+1;if(!W[o])continue;let w=1,h=1;while(i+w<n&&W[o+w])w++;grow:for(;j+h<n;h++)for(let a=0;a<w;a++)if(!W[o+h*N+a])break grow;for(let b=0;b<h;b++)W.fill(0,o+b*N,o+b*N+w);
   const x=(ci*n+i)*C,z=(cj*n+j)*C,X=x+w*C,Z=z+h*C,k=ci|cj<<4;P.push(x,Z,k,0,X,Z,k,0,X,z,k,0,x,z,k,0);}
@@ -108,9 +109,9 @@ function farStore(j,g){const k=j.l+','+j.x+','+j.z,o=farT.get(k);if(o)farDrop(o)
  let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,farWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.copy(m.position);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.visible=false;transparentScene.add(w);g.userData.sea=null;}farT.set(k,{m,w,use:farUse,l:j.l});farDirty.delete(k);farSel=1;}
 /** 玩家改了方塊：那一塊遠景等離開後重算 */
 const farEdit=(x,z)=>{const X=Math.floor(x/64)*64,Z=Math.floor(z/64)*64,k='0,'+X+','+Z;if(farT.has(k))farDirty.add(k);};
-function farReset(){farJob=null;farAt=null;farWant=[];farDraw.length=0;farDirty.clear();for(const t of farT.values())farDrop(t);farT.clear();}
+function farReset(){hallReset();farJob=null;farAt=null;farWant=[];farDraw.length=0;farDirty.clear();for(const t of farT.values())farDrop(t);farT.clear();}
 const farOn=()=>cfg.farLand&&farDraw.length>0;
-function stepFar(ms=1.2){U.uWF.value.set(cfg.viewDistance*(cfg.farLand?.55:4),cfg.viewDistance*(cfg.farLand?.85:5));if(!cfg.farLand){for(const t of farDraw)farShow(t,false);farDraw.length=0;farAt=null;return;}
+function stepFar(ms=1.2){stepHall(ms);U.uWF.value.set(cfg.viewDistance*(cfg.farLand?.55:4),cfg.viewDistance*(cfg.farLand?.85:5));if(!cfg.farLand){for(const t of farDraw)farShow(t,false);farDraw.length=0;farAt=null;return;}
  const px=player.pos.x/B,pz=player.pos.z/B;if(!farAt||farSel||Math.hypot(px-farAt[0],pz-farAt[1])>=12)farPick();
  const t=performance.now();while(performance.now()-t<ms){if(!farJob){const j=farWant.shift();if(!j)break;farJob={...j,it:j.l?farTileN(j.x,j.z,1<<j.l):farTile0(j.x,j.z)};}
   const r=farJob.it.next();if(r.done){const j=farJob;farJob=null;farStore(j,r.value);farPick();}}

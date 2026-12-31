@@ -11,7 +11,7 @@ function dynStep(dt){dynT-=dt;if(dynT>0||frameNo<60)return;dynT=.5;const bud=100
  /* 先放寬看不太出來的項目，再降解析度；恢復時相反 */const L=cfg.sched?sched.lv:0;
  if(r<.97){dynWait=6;if(cfg.sched&&L<1||cfg.sched&&(dx.on||dynScale<=.75)&&L<3){schedSet(L+1);dynT=.8;return;}s=dynScale*Math.max(.75,Math.sqrt(r*.97));if(cfg.sched&&L<3)s=Math.max(s,.75);}
  else if((dynWait-=1)<0&&(has?r>1.3:r>1)){if(L>1||L&&dynScale>=1){dynWait=has?6:16;schedSet(L-1);return;}if(dynScale<1){s=dynScale+.05;dynWait=has?4:16;}}
- if(dx.on){/* DLSS 模式只往下降一檔就停住：換解析度會重建資源，不能來回跳。算圖超過 24 毫秒才考慮 */if(cfg.dynRes&&has&&ms>24&&L>=3&&dynScale>.7&&!dx.force){if(++dynBad>5){dynBad=0;const k=cfg.scale*dynScale,n=k>.62?.58:k>.54?.5:k>.45&&ms>40?.333:0;if(n){dynScale=n/cfg.scale;gpuT.n=0;resizeTargets();}}}else dynBad=0;return;}s=clamp(Math.round(s*20)/20,.5,1);if(s!==dynScale){dynScale=s;gpuT.n=0;resizeTargets();}}
+ if(dx.on){/* DLSS 模式只往下降一檔就停住：換解析度會重建資源，不能來回跳。算圖超過 24 毫秒才考慮 */if(cfg.dynRes&&has&&ms>24&&L>=3&&dynScale>.7&&!dx.force){if(++dynBad>5){dynBad=0;const b=dx.sc(),k=b*dynScale,n=k>.62?.58:k>.54?.5:k>.45&&ms>40?.333:0;if(n){dynScale=n/b;gpuT.n=0;resizeTargets();}}}else dynBad=0;return;}s=clamp(Math.round(s*20)/20,.5,1);if(s!==dynScale){dynScale=s;gpuT.n=0;resizeTargets();}}
 function frame(now,manual){
  if(stopped)return;if(manual!==true){pace.schedule();if(!pace.ok(now))return;}/* 暫停或開著選單時約 30 幀就夠，讓電腦休息 */if(manual!==true&&!holding&&gameStarted&&!playing()&&screenName!=='inventory'&&!photo&&now-lastT<30)return;if(holding&&manual!==true){lastT=now;fg.pend=false;return;}if(manual!==true){fg.tick(now);/* 補幀乙拍：只把算好的這一幀顯示出來 */if(fg.pend){fg.pend=false;if(fg.run){renderer.info.reset();fg.show();return;}}}const raw=Math.max(.001,(now-lastT)/1000);lastT=now;fps+=(1/raw-fps)*.06;
  /* 幀時間平滑：畫面間隔忽長忽短時，動作仍等速前進；誤差會慢慢補回，不影響總時間 */
@@ -31,6 +31,7 @@ function frame(now,manual){
 }
 /* ───── 啟動 ───── */
 $('bootmsg').textContent='正在產生地形與材質';
+/* 隨附 NVIDIA 元件的 Windows 版：依授權在啟動畫面標示 */if(NV_MARK)$('boot').append(h('p',{style:'position:absolute;right:28px;bottom:22px;margin:0;font-size:12px;opacity:.75'},NV_MARK));
 {let l=null;try{l=localStorage.getItem(savePrefix+'latest');}catch{}const w=l&&readWorld(l);if(w){restoreWorld(w);worldLoaded=true;}else{clearWorld(seedText);player.pos.set(...findSpawn());activateWorld();dayClock=8.6*3600;}}
 applyQuality(null);applyUi();uiReady=true;openScreen('menu');
 const bar=p=>$('boot')?.querySelector('i').style.setProperty('--p',p),say=t=>{const e=$('bootmsg');if(e)e.textContent=t;},wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -42,7 +43,7 @@ function usedMats(){
  on(!acS.hit,...A.bm,A.nm,A.enc[BCOK&&cfg.texStyle!=='pixel'?1:0],A.cp);
  on(1,skyPass,sunPass,znPass,giPass,temporalPass,atrousPass,lightPass,reflPass,refTemporal,compPass,copyPass,lumPass,bloomDown,bloomUp,finalPass,outPass,partSim,spMat,flipBake);on(cfg.swe,ripA,ripB);on(cfg.planar||cfg.probe,bgPass);
  on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass,layPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(dx.on,dxPack);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
- for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
+ for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),hallMat,hallWater,...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
 }
 /** 分批平行編譯；同時最多 4 支，完成才送下一支。onStep(完成, 總數) */
 async function precompile(onStep){

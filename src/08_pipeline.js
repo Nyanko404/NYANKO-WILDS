@@ -12,7 +12,7 @@ function resetHistory(){histOn=taaKeep=false;still=0;}
 const upT=()=>cfg.upscaler==='tsr'||cfg.upscaler==='fsr3',temporalOn=()=>dx.on||cfg.aa==='taa'||cfg.aa==='txaa'||(upT()&&cfg.scale<1);
 function resizeTargets(){
  const W=dx.on?dx.W:Math.max(2,Math.round(innerWidth*Math.min(devicePixelRatio,cfg.dpr))),H=dx.on?dx.H:Math.max(2,Math.round(innerHeight*Math.min(devicePixelRatio,cfg.dpr)));
- const s=clamp(cfg.scale*(cfg.dynRes&&!dx.on?dynScale:1)*softK,.15,dx.on?1:2),dk=dx.on&&softK===1?dx.pick(clamp(cfg.scale*(cfg.dynRes?dynScale:1),.15,1)):null,RW=dk?dk[0]:Math.max(16,Math.round(W*s)),RH=dk?dk[1]:Math.max(16,Math.round(H*s)),up=!dx.on&&upT()&&s<1;dx.md=dk?dk[2]:0;
+ const s=clamp(cfg.scale*(cfg.dynRes&&!dx.on?dynScale:1)*softK,.15,dx.on?1:2),dk=dx.on&&softK===1?dx.pick(clamp(dx.sc()*(cfg.dynRes?dynScale:1),.15,1)):null,RW=dk?dk[0]:Math.max(16,Math.round(W*s)),RH=dk?dk[1]:Math.max(16,Math.round(H*s)),up=!dx.on&&upT()&&s<1;dx.md=dk?dk[2]:0;
  renderer.setPixelRatio(1);if(dx.on){renderer.setSize(RW*3,RH+2,false);dx.size(RW*3,RH+2);}else{renderer.setSize(W,H,false);renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';}
  const g=cfg.gi==='pt'?.67:.5,f=cfg.reflRes,PW=up?W:RW,PH=up?H:RH;
  const keep=histOn&&temporalOn()&&PW===view.PW&&PH===view.PH;Object.assign(view,{W,H,RW,RH,PW,PH,GW:Math.ceil(RW*g),GH:Math.ceil(RH*g),FW:Math.ceil(RW*f),FH:Math.ceil(RH*f),scale:dk?RW/W:s});
@@ -39,7 +39,7 @@ function applyQuality(prev){
  setDef(giPass,'AO_MODE',AO_IDS[cfg.ao]);setDef(giPass,'GI_MODE',gi);setDef(giPass,'GI_RAYS',cfg.gi==='pt'?cfg.ptRays:cfg.gi==='rtgi'?Math.min(2,cfg.ptRays):1);setDef(giPass,'PT_BOUNCES',cfg.ptBounces);
  setDef(irrPass,'IRR_RAYS',cfg.giRays);setDef(lightPass,'LOCAL_SHADOW',cfg.localShadow?1:0);setDef(lightPass,'SUN_BLUR',sh===3?1:0);setDef(lightPass,'RT_CAUS',cfg.rtCaustic?1:0);setDef(lightPass,'RT_SSS',cfg.rtSss?1:0);for(const m of [froxPass,volPass,epiPass])setDef(m,'VOL_RT',cfg.rtVol&&cfg.volShadow?1:0);setDef(glassMat,'GLASS_RT',cfg.rtGlass?1:0);glDirty=true;
  setDef(reflPass,'REFL_MODE',RF_IDS[cfg.refl]);setDef(finalPass,'TONEMAP',TM_IDS[cfg.tonemap]);setDef(volPass,'EPI',cfg.fog==='epipolar'?1:0);
- setDef(waterMat,'WATER_RT',cfg.waterRt?1:0);setDef(waterMat,'WATER_SSR',cfg.refl!=='sky'&&!cfg.waterRt?1:0);setDef(farWater,'WATER_SSR',cfg.refl!=='sky'?1:0);setDef(glassRefMat,'REFL_MODE',cfg.refl==='rtr'?3:2);for(const m of [reflPass,glassRefMat])setDef(m,'REFL_BOUNCE',gi>1?3:2);U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
+ setDef(waterMat,'WATER_RT',cfg.waterRt?1:0);setDef(waterMat,'WATER_SSR',cfg.refl!=='sky'&&!cfg.waterRt?1:0);for(const m of [farWater,hallWater])setDef(m,'WATER_SSR',cfg.refl!=='sky'?1:0);setDef(glassRefMat,'REFL_MODE',cfg.refl==='rtr'?3:2);for(const m of [reflPass,glassRefMat])setDef(m,'REFL_BOUNCE',gi>1?3:2);U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
  const tm=temporalOn()||gi===5?1:0;for(const m of [sunPass,froxPass,volPass,cloudPass])setDef(m,'TEMPORAL',tm);
  const sr=cfg.shadowRes*2;if(sh&&(!rt.shadow||rt.shadow.width!==sr)){rt.shadow?.depthTexture.dispose();rt.shadow?.dispose();const d=new THREE.DepthTexture(sr,sr,THREE.UnsignedIntType);d.minFilter=d.magFilter=NF;rt.shadow=new THREE.WebGLRenderTarget(sr,sr,{depthTexture:d,minFilter:NF,magFilter:NF});U.uShadowMap.value=d;casAge.fill(0);}
  if(cfg.gi==='vxgi'||cfg.ao==='vxao'){if(!vxVol){vxVol=make3D(128,128,VH>>1,true);genMips(vxVol.texture);U.uVx.value=vxVol.texture;}}else if(vxVol){vxVol.dispose();vxVol=null;U.uVx.value=null;}
@@ -163,19 +163,21 @@ const pace={hz:60,next:0,wait:false,q:[],lat:0,eta:0,raf:0,mc:new MessageChannel
  /** 補幀設為開啟時要靠螢幕更新來排時間，所以固定同步；選單、背景分頁也走同步以省電 */
  sync(){return dx.on||cfg.vsync||cfg.frameGen==='on'||document.hidden||holding||!playing();},
  /** 這次更新要不要算圖。上限達到或超過螢幕更新率時不必限制 */
- ok(now){if(dx.on){pace.hz=dx.pace();/* 顯示程式還沒收下前兩張時先不算：多算的會被丟掉，白白佔用顯示卡。超過 80 毫秒沒有回報就照常繼續 */return dx.ack<0||dx.n-dx.ack<dx.ahead||now-dx.sentT>80;}const c=cfg.fpsCap||(window.NyankoDesk?.info.unlock&&pace.sync()?pace.hz:0);if(!c||pace.sync()&&c>=pace.hz*.97)return true;const iv=1000/c,tol=pace.sync()?500/pace.hz:.2;if(now<pace.next-tol)return false;pace.next=now-pace.next>iv*2?now+iv:pace.next+iv;return true;},
- schedule(){if(pace.sync()){if(!pace.low())pace.drop();requestAnimationFrame(pace.low()?pace.vs:frame);}else if(!pace.wait){pace.wait=true;pace.mc.port2.postMessage(0);}},
+ ok(now){if(dx.on){pace.hz=dx.pace();/* 顯示程式還沒收下的張數到了上限（dx.ahead）就先不算：多算的會被丟掉，白白佔用顯示卡。超過 80 毫秒沒有回報就照常繼續 */const go=dx.ack<0||dx.n-dx.ack<(dx.x.a||(dx.fgN()?2:dx.ahead)/* 補幀時顯示卡已經很忙，多送只會增加延遲 */)||now-dx.sentT>80;if(!go){dx.flow.hold=pace.blk=true;dx.c.ack++;}return go;}const c=cfg.fpsCap||(window.NyankoDesk?.info.unlock&&pace.sync()?pace.hz:0);if(!c||pace.sync()&&c>=pace.hz*.97)return true;const iv=1000/c,tol=pace.sync()?500/pace.hz:.2;if(now<pace.next-tol)return false;pace.next=now-pace.next>iv*2?now+iv:pace.next+iv;return true;},
+ /** 實驗（只在自動測試開啟）：被張數上限擋下後，一收到回報就先算，不等下一次更新；下一次更新只負責送出 */
+ pre:false,busy:false,early(){if(!dx.x.e||pace.pre||!pace.blk||!pace.low()||dx.n-dx.ack>=(dx.x.a||dx.ahead))return;pace.blk=false;pace.busy=true;const n=frameNo;pace.raf=performance.now();try{pace.vw();}finally{pace.busy=false;}pace.pre=frameNo!==n;},blk:false,
+ schedule(){if(pace.busy)return;if(pace.sync()){if(!pace.low())pace.drop();requestAnimationFrame(pace.low()||dx.on?pace.vs:frame);}else if(!pace.wait){pace.wait=true;pace.mc.port2.postMessage(0);}},
  /* ───── 低延遲：做法比照 NVIDIA Reflex 的原理，不讓算好的畫面在顯示卡排隊，並盡量晚一點才讀取操作 ───── */
  low:()=>(dx.on?cfg.reflex!=='off':cfg.lowLat!=='off'&&!fg.run&&cfg.frameGen!=='on')&&!holding&&playing(),
  /** 回收已完成的幀，順便量「讀取操作 → 顯示卡算完」的時間 */
  reap(now){const q=pace.q;while(q.length&&(!q[0]||gl.getSyncParameter(q[0],gl.SYNC_STATUS)===gl.SIGNALED)){const f=q.shift();if(f){if(f.t0)pace.lat+=(now-f.t0-pace.lat)*.08;gl.deleteSync(f);}}return q.length;},
- mark(t0){if(stopped||gl.isContextLost())return;const f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(f){f.t0=t0;/* 估計這一幀何時算完：顯示卡要先做完前面的 */pace.eta=Math.max(performance.now(),pace.q.length?pace.eta:0)+gpuT.ms;pace.q.push(f);}gl.flush();},
+ mark(t0){if(stopped||gl.isContextLost())return;const f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(f){f.t0=t0;/* 估計這一幀何時算完：顯示卡要先做完前面的 */pace.eta=Math.max(performance.now(),pace.q.length?pace.eta:0)+gpuT.ms;pace.q.push(f);if(pace.q.length>8)gl.deleteSync(pace.q.shift());}gl.flush();},
  /** 同步模式：上一幀還沒算完就先等；「最低」再把開始時間往後延到剛好趕得上下一次螢幕更新 */
- vs(t){pace.raf=t;if(!pace.low()){pace.drop();frame(t);return;}pace.vw();},
- vw(){if(stopped)return;const now=performance.now(),el=now-pace.raf,per=1000/pace.hz,busy=pace.reap(now);let left=0;/* 只等到「現在開始準備，剛好接上顯示卡空出來」為止；超過 250 毫秒就不再等，以免卡死 *//* 「開啟」只保證不排隊，不犧牲幀率；「最低」才等到剛好接上 */if(el<250&&(busy>1||cfg.lowLat==='max'&&!dx.on&&busy&&now<pace.eta-sched.cpu-.4))left=.3;
+ vs(t){pace.raf=t;if(pace.pre){pace.pre=false;pace.blk=false;requestAnimationFrame(pace.vs);return;}pace.blk=false;if(!pace.low()){pace.drop();const a=performance.now(),n=frameNo;frame(t);if(dx.on&&frameNo!==n){dx.c.ren++;dx.c.js+=performance.now()-a;}return;}pace.vw();},
+ vw(){if(stopped)return;const now=performance.now(),el=now-pace.raf,per=1000/pace.hz,busy=pace.reap(now);let left=0;/* 只等到「現在開始準備，剛好接上顯示卡空出來」為止；超過 250 毫秒就不再等，以免卡死 *//* 「開啟」只保證不排隊，不犧牲幀率；「最低」才等到剛好接上 *//* DLSS 模式改由顯示程式的回報控制張數（dx.ahead）；同步物件的狀態常常晚很多才更新，再等一次只會讓顯示卡閒著 */if(el<250&&(busy>1&&(!dx.on||dx.x.of)||cfg.lowLat==='max'&&!dx.on&&busy&&now<pace.eta-sched.cpu-.4))left=.3;
   if(cfg.lowLat==='max'&&!dx.on&&!left&&gpuT.ms>0)left=per-(sched.cpu+gpuT.ms)*1.12-1.6-el;
   if(left>.25){if(left>5)setTimeout(pace.vw,left-4);else{pace.mc.port2.postMessage(1);}return;}
-  const t0=performance.now(),n=frameNo;frame(pace.raf);if(frameNo!==n)pace.mark(t0);},
+  const t0=performance.now(),n=frameNo;frame(pace.raf);if(frameNo!==n){if(dx.on){const c=dx.c;c.ren++;c.js+=performance.now()-t0;c.fw+=el;if(el>1)c.fen++;}pace.mark(t0);}},
  drop(){for(const f of pace.q)if(f)gl.deleteSync(f);pace.q.length=0;},
  /** 不同步時的迴圈：最多讓顯示卡排隊兩幀，避免工作堆積造成延遲或中斷連線 */
  pump(){pace.wait=false;if(stopped)return;if(pace.sync()){pace.schedule();return;}const now=performance.now(),q=pace.q;pace.reap(now);
@@ -194,8 +196,8 @@ const gpuT={ext:gl.getExtension('EXT_disjoint_timer_query_webgl2'),ms:0,sec:{},q
 function sec(name){const T=gpuT;if(!T.f)return;if(T.cur){gl.endQuery(T.ext.TIME_ELAPSED_EXT);T.cur=null;}if(name){const q=T.free.pop()??gl.createQuery();gl.beginQuery(T.ext.TIME_ELAPSED_EXT,q);T.f.push([name,q]);T.cur=q;}}
 /** 每幀開始：回收已完成的結果；不等待顯示卡 */
 function gpuBegin(){const T=gpuT;if(!T.ext||gl.isContextLost())return;while(T.q.length){const f=T.q[0],l=f[f.length-1][1];if(!gl.getQueryParameter(l,gl.QUERY_RESULT_AVAILABLE))break;T.q.shift();const bad=gl.getParameter(T.ext.GPU_DISJOINT_EXT);let s=0;const S={};for(const [n,q] of f){const v=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;s+=v;S[n]=(S[n]||0)+v;T.free.push(q);}
-  if(!bad&&s>0&&s<2000){const k=T.n++<8?.5:.12;T.ms=mix(T.ms||s,s,k);for(const n in T.sec)if(!(n in S))S[n]=0;for(const n in S)T.sec[n]=mix(T.sec[n]??S[n],S[n],k);}}
- /* 每 4～8 幀量一次就夠；查詢會和顯示卡行程同步，不能每幀做 */T.f=T.q.length<2&&(cfg.dynRes||cfg.perf||cfg.sched)&&frameNo%(cfg.perf||T.n<12?4:8)===0?[]:null;}
+  if(!bad&&s>0&&s<2000){const k=T.n++<8?.5:dx.on&&!dx.x.tq?.3:.12;T.ms=mix(T.ms||s,s,k);for(const n in T.sec)if(!(n in S))S[n]=0;for(const n in S)T.sec[n]=mix(T.sec[n]??S[n],S[n],k);}}
+ /* 每 4～8 幀量一次就夠；查詢會和顯示卡行程同步，不能每幀做 */T.f=T.q.length<2&&(cfg.dynRes||cfg.perf||cfg.sched)&&frameNo%(/* DLSS 模式要和顯示程式搶顯示卡，計時查詢放慢到剛好夠用 */dx.on&&T.n>=12&&!dx.x.tq?cfg.perf?16:40:cfg.perf||T.n<12?4:8)===0?[]:null;}
 function gpuEnd(){sec(null);if(gpuT.f?.length)gpuT.q.push(gpuT.f);gpuT.f=null;}
 /** 一次設定多個 uniform */
 function Pu(p,o){for(const k in o){const v=p.uniforms[k];if(v.value&&v.value.isVector2)v.value.set(o[k][0],o[k][1]);else v.value=o[k];}return p;}
@@ -235,7 +237,7 @@ function renderFrame(now,dt){
  if(cfg.sss){drawQuad(Pu(sssPass,{uCur:litTex,uAux:lit.texture[1],uDir:[1,0]}),rt.scene);drawQuad(Pu(sssPass,{uCur:rt.scene.texture,uAux:lit.texture[1],uDir:[0,1]}),rt.sss);litTex=rt.sss.texture;}
  drawQuad(Pu(reflPass,{uLit:litTex,uRefSrc:litTex,uAux:lit.texture[1]}),rt.refRaw);drawQuad(Pu(refTemporal,{uCur:rt.refRaw.texture,uHist:rt.refH[h1].texture,uOn:on,uGRes:[view.FW,view.FH]}),rt.refH[h]);
  sec('霧與雲');
- compPass.uniforms.uFarOn.value=farOn()?1:0;compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
+ compPass.uniforms.uFarOn.value=farOn()?1:0;U.uHallR.value=hallRim();compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
  const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}

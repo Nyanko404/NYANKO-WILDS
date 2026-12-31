@@ -49,7 +49,7 @@ template<class T>static void rel(T*&p){if(p){p->Release();p=nullptr;}}
 /* ───── Streamline：動態載入，沒有它也能以一般放大顯示 ───── */
 static HMODULE slm=nullptr;
 #define SLF(n) static PFun_##n*p_##n=nullptr;
-SLF(slInit)SLF(slShutdown)SLF(slIsFeatureSupported)SLF(slGetFeatureRequirements)SLF(slGetFeatureVersion)SLF(slEvaluateFeature)SLF(slSetTagForFrame)SLF(slSetConstants)SLF(slGetFeatureFunction)SLF(slGetNewFrameToken)SLF(slSetD3DDevice)SLF(slFreeResources)
+SLF(slInit)SLF(slShutdown)SLF(slIsFeatureSupported)SLF(slGetFeatureRequirements)SLF(slGetFeatureVersion)SLF(slEvaluateFeature)SLF(slSetTagForFrame)SLF(slSetConstants)SLF(slGetFeatureFunction)SLF(slGetNewFrameToken)SLF(slSetD3DDevice)SLF(slFreeResources)SLF(slSetFeatureLoaded)
 extern "C" sl::Result slGetFeatureFunction(sl::Feature f,const char*n,void*&p){return p_slGetFeatureFunction?p_slGetFeatureFunction(f,n,p):sl::Result::eErrorNotInitialized;}
 static bool hasSR=false,hasFG=false,hasRX=false;static int fgMax=0;static bool fgDyn=false;static std::string whySR="沒有 Streamline",whyFG="沒有 Streamline",whyRX="沒有 Streamline";
 /* Streamline 的 slEvaluateFeature 就算 NGX 失敗也回傳成功，只能從紀錄得知；沒處理的話畫面會停在最後一張 */
@@ -59,7 +59,7 @@ static std::string why(sl::Result r){switch(r){case sl::Result::eOk:return "";ca
 static bool slStart(const std::wstring&dir){
  slm=LoadLibraryExW((dir+L"\\sl.interposer.dll").c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);if(!slm){lg("沒有 sl.interposer.dll %lu",GetLastError());return false;}
 #define G(n) p_##n=(PFun_##n*)(void*)GetProcAddress(slm,#n);if(!p_##n){lg("缺少 " #n);return false;}
- G(slInit)G(slShutdown)G(slIsFeatureSupported)G(slGetFeatureRequirements)G(slGetFeatureVersion)G(slEvaluateFeature)G(slSetTagForFrame)G(slSetConstants)G(slGetFeatureFunction)G(slGetNewFrameToken)G(slSetD3DDevice)G(slFreeResources)
+ G(slInit)G(slShutdown)G(slIsFeatureSupported)G(slGetFeatureRequirements)G(slGetFeatureVersion)G(slEvaluateFeature)G(slSetTagForFrame)G(slSetConstants)G(slGetFeatureFunction)G(slGetNewFrameToken)G(slSetD3DDevice)G(slFreeResources)G(slSetFeatureLoaded)
 #undef G
  static const wchar_t*dirs[1];static std::wstring d=dir;dirs[0]=d.c_str();static const sl::Feature ft[]={sl::kFeatureDLSS,sl::kFeatureDLSS_G,sl::kFeatureReflex,sl::kFeaturePCL};
  sl::Preferences p{};p.showConsole=false;p.logLevel=sl::LogLevel::eDefault;p.logMessageCallback=slLog;p.pathsToPlugins=dirs;p.numPathsToPlugins=1;p.featuresToLoad=ft;p.numFeaturesToLoad=4;
@@ -178,6 +178,21 @@ static void initGpu(const std::wstring&dir){
  std::string opt;int ov=3;if(hasSR){ov=drs(false);const sl::DLSSMode md[]={sl::DLSSMode::eMaxQuality,sl::DLSSMode::eBalanced,sl::DLSSMode::eMaxPerformance,sl::DLSSMode::eUltraPerformance};for(auto m:md){sl::DLSSOptions o{};o.mode=m;o.outputWidth=SW;o.outputHeight=SH;o.colorBuffersHDR=sl::Boolean::eFalse;sl::DLSSOptimalSettings q{};sl::Result r=slDLSSGetOptimalSettings(o,q);lg("DLSS 模式 %d 建議 %u×%u 範圍 %u×%u～%u×%u：%d",(int)m,q.optimalRenderWidth,q.optimalRenderHeight,q.renderWidthMin,q.renderHeightMin,q.renderWidthMax,q.renderHeightMax,(int)r);if(r==sl::Result::eOk&&q.optimalRenderWidth>=16){char b[96];snprintf(b,sizeof b,"%s[%d,%u,%u]",opt.empty()?"":",",(int)m,q.optimalRenderWidth,q.optimalRenderHeight);opt+=b;}}}
  say("I {\"opt\":[%s],\"ov\":%d,\"dlss\":%d,\"fg\":%d,\"fgMax\":%d,\"fgDyn\":%d,\"reflex\":%d,\"tear\":%d,\"whySR\":\"%s\",\"whyFG\":\"%s\",\"whyRX\":\"%s\",\"w\":%d,\"h\":%d,\"hz\":%d}",opt.c_str(),ov,hasSR,hasFG,fgMax,fgDyn,hasRX,tear,whySR.c_str(),whyFG.c_str(),whyRX.c_str(),SW,SH,HZ);}
 
+/** 建立交換鏈。補幀元件只要載入，就算關著也會多一條佇列、一次整張複製與跨佇列同步，所以沒補幀時要卸載並重建（Streamline 補幀指南 18.0） */
+static bool swFg=true;static double fgIdle=0;
+static void mkSwap(bool fg){
+ if(sc){idle();for(auto&b:bb)rel(b);rel(sc);}
+ if(hasFG&&fg!=swFg){sl::Result r=p_slSetFeatureLoaded(sl::kFeatureDLSS_G,fg);lg("補幀元件%s → %d",fg?"載入":"卸載",(int)r);if(r==sl::Result::eOk)swFg=fg;else if(fg){hasFG=false;whyFG="補幀元件無法載入";}}
+ DXGI_SWAP_CHAIN_DESC1 sd{};sd.Width=SW;sd.Height=SH;sd.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=NF;sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;sd.Scaling=DXGI_SCALING_STRETCH;sd.Flags=tear?DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING:0;IDXGISwapChain1*s1=nullptr;CK(fac->CreateSwapChainForHwnd(que,wnd,&sd,nullptr,nullptr,&s1));fac->MakeWindowAssociation(wnd,DXGI_MWA_NO_ALT_ENTER|DXGI_MWA_NO_WINDOW_CHANGES);CK(s1->QueryInterface(IID_IDXGISwapChain3,(void**)&sc));rel(s1);
+ for(UINT i=0;i<NF;i++){CK(sc->GetBuffer(i,IID_ID3D12Resource,(void**)&bb[i]));dev->CreateRenderTargetView(bb[i],nullptr,cpu(hR,i,dR));}}
+/* 分段計時：顯示卡花在拆解畫面、DLSS、合成輸出的毫秒數，以及處理器各段等待 */
+static ID3D12QueryHeap*tq=nullptr;static ID3D12Resource*tqR=nullptr;static uint64_t*tqP=nullptr;static double tqK=0;static bool tqOn[NF]={};static double gT[3]={},cT[4]={};static int gN=0,cN=0;
+static void tqInit(){UINT64 f=0;if(FAILED(que->GetTimestampFrequency(&f))||!f)return;D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=NF*4;if(FAILED(dev->CreateQueryHeap(&q,IID_ID3D12QueryHeap,(void**)&tq))){tq=nullptr;return;}
+ D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_READBACK;D3D12_RESOURCE_DESC b{};b.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;b.Width=NF*32;b.Height=1;b.DepthOrArraySize=1;b.MipLevels=1;b.SampleDesc.Count=1;b.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;if(FAILED(dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&b,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_ID3D12Resource,(void**)&tqR))||FAILED(tqR->Map(0,nullptr,(void**)&tqP))){rel(tq);tqP=nullptr;return;}tqK=1000.0/(double)f;}
+static void tqAt(int f,int k){if(tq)cl->EndQuery(tq,D3D12_QUERY_TYPE_TIMESTAMP,f*4+k);}
+/** 這一格上次的繪圖已經做完，讀回結果 */
+static void tqGet(int f){if(!tq||!tqOn[f])return;tqOn[f]=false;const uint64_t*t=tqP+f*4;if(t[0]&&t[1]>=t[0]&&t[2]>=t[1]&&t[3]>=t[2]){for(int i=0;i<3;i++)gT[i]+=(double)(t[i+1]-t[i])*tqK;gN++;}}
+
 static void initPipe(){
  D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;q.Priority=D3D12_COMMAND_QUEUE_PRIORITY_HIGH;CK(dev->CreateCommandQueue(&q,IID_ID3D12CommandQueue,(void**)&que));
  for(auto&a:al)CK(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_ID3D12CommandAllocator,(void**)&a));CK(dev->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,al[0],nullptr,IID_ID3D12GraphicsCommandList,(void**)&cl));cl->Close();
@@ -192,9 +207,12 @@ static void initPipe(){
 #ifdef DXTEST
  for(UINT i=0;i<NF;i++){Tex t;mk(t,SW,SH,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,L"bb");bb[i]=t.r;dev->CreateRenderTargetView(bb[i],nullptr,cpu(hR,i,dR));}
 #else
- DXGI_SWAP_CHAIN_DESC1 sd{};sd.Width=SW;sd.Height=SH;sd.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=NF;sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;sd.Scaling=DXGI_SCALING_STRETCH;sd.Flags=tear?DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING:0;IDXGISwapChain1*s1=nullptr;CK(fac->CreateSwapChainForHwnd(que,wnd,&sd,nullptr,nullptr,&s1));fac->MakeWindowAssociation(wnd,DXGI_MWA_NO_ALT_ENTER|DXGI_MWA_NO_WINDOW_CHANGES);CK(s1->QueryInterface(IID_IDXGISwapChain3,(void**)&sc));rel(s1);
- for(UINT i=0;i<NF;i++){CK(sc->GetBuffer(i,IID_ID3D12Resource,(void**)&bb[i]));dev->CreateRenderTargetView(bb[i],nullptr,cpu(hR,i,dR));}
+ mkSwap(false);/* 先不載入補幀，真的要補幀時才換 */
 #endif
+#ifdef SWAPTEST
+ return;/* 模擬環境沒有共用圍欄 */
+#endif
+ tqInit();
  /* 開啟共用貼圖用的 D3D11 裝置（與官方離屏範例相同的做法），用圍欄與 D3D12 同步 */
  ID3D11Device*d0=nullptr;ID3D11DeviceContext*c0=nullptr;D3D_FEATURE_LEVEL lv=D3D_FEATURE_LEVEL_11_1;HRESULT hr=D3D11CreateDevice(ada,D3D_DRIVER_TYPE_UNKNOWN,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,&lv,1,D3D11_SDK_VERSION,&d0,nullptr,&c0);
  if(FAILED(hr)){if(anyGpu){lg("沒有 D3D11 0x%08lx（測試模式）",(unsigned long)hr);return;}die("建立 D3D11",hr);}
@@ -235,15 +253,15 @@ static sl::DLSSOptions srOpt(){sl::DLSSOptions o{};int m=(int)cur.pad[1];o.mode=
 static bool fgVs=false;static int fgOn=-1,rxOn=-1,rxCap=-1;static double lastWarpX=0,lastWarpY=0;
 /* n：0 關閉、1～5 固定倍率（2～6 倍）、負數為動態補幀；動態時 fgOn 記為 FG_DYN。tgt：動態補幀的目標幀率，0 代表跟著螢幕更新率 */
 static const int FG_DYN=99;static float fgTgt=0;static bool dynBad=false;
-static void setFg(int n,float tgt){if(n<0)n=fgDyn?FG_DYN:std::min(3,fgMax);if(!hasFG||(n==fgOn&&(n!=FG_DYN||tgt==fgTgt)))return;fgOn=n;fgTgt=tgt;sl::DLSSGOptions o{};o.mode=n==FG_DYN?sl::DLSSGMode::eDynamic:n>0?sl::DLSSGMode::eOn:sl::DLSSGMode::eOff;if(n==FG_DYN)o.dynamicTargetFrameRate=tgt;o.numFramesToGenerate=std::max(1,std::min(n,fgMax));o.flags=sl::DLSSGFlags::eRetainResourcesWhenOff;sl::Result r=slDLSSGSetOptions(sl::ViewportHandle(0),o);lg("補幀 %d 目標 %.0f → %d",n,tgt,(int)r);if(r!=sl::Result::eOk&&n==FG_DYN){/* 驅動不接受動態：改用固定倍率 */dynBad=true;fgDyn=false;fgOn=-1;setFg(-1,0);}}
+static void setFg(int n,float tgt){if(hasFG&&n!=0&&!swFg){mkSwap(true);fgOn=-1;}if(!swFg){fgOn=0;return;}if(n<0)n=fgDyn?FG_DYN:std::min(3,fgMax);if(!hasFG||(n==fgOn&&(n!=FG_DYN||tgt==fgTgt)))return;fgOn=n;fgTgt=tgt;sl::DLSSGOptions o{};o.mode=n==FG_DYN?sl::DLSSGMode::eDynamic:n>0?sl::DLSSGMode::eOn:sl::DLSSGMode::eOff;if(n==FG_DYN)o.dynamicTargetFrameRate=tgt;o.numFramesToGenerate=std::max(1,std::min(n,fgMax));o.flags=sl::DLSSGFlags::eRetainResourcesWhenOff;sl::Result r=slDLSSGSetOptions(sl::ViewportHandle(0),o);lg("補幀 %d 目標 %.0f → %d",n,tgt,(int)r);if(r!=sl::Result::eOk&&n==FG_DYN){/* 驅動不接受動態：改用固定倍率 */dynBad=true;fgDyn=false;fgOn=-1;setFg(-1,0);}}
 static void setRx(int m,int us){if(!hasRX||(m==rxOn&&us==rxCap))return;rxOn=m;rxCap=us;sl::ReflexOptions o{};o.mode=(sl::ReflexMode)m;o.frameLimitUs=us;sl::Result r=slReflexSetOptions(o);lg("Reflex %d 上限 %d 微秒 → %d",m,us,(int)r);}
 
 /** 算出一張並送到螢幕。fresh：有新的 3D 畫面要做 DLSS */
 static void draw(bool fresh,sl::FrameToken*tk){
- const UINT i=sc?sc->GetCurrentBackBufferIndex():0;static int fi=0;fi=(fi+1)%NF;static uint64_t aAt[NF]={};waitF(aAt[fi]);CK(al[fi]->Reset());CK(cl->Reset(al[fi],nullptr));
+ const UINT i=sc?sc->GetCurrentBackBufferIndex():0;static int fi=0;fi=(fi+1)%NF;static uint64_t aAt[NF]={};waitF(aAt[fi]);tqGet(fi);CK(al[fi]->Reset());CK(cl->Reset(al[fi],nullptr));tqAt(fi,0);
  Atl&a=atl[ai];const UINT RW=std::max(16.f,cur.RW),RH=std::max(16.f,cur.RH);sl::ViewportHandle vp(0);
  if(have){const auto UA=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;if(tC.w!=RW||tC.h!=RH)idle();mk(tC,RW,RH,DXGI_FORMAT_R8G8B8A8_UNORM,UA,L"color");mk(tD,RW,RH,DXGI_FORMAT_R32_FLOAT,UA,L"depth");mk(tM,RW,RH,DXGI_FORMAT_R16G16_FLOAT,UA,L"mvec");mk(tUp,SW,SH,DXGI_FORMAT_R16G16B16A16_FLOAT,UA,L"dlss");}
- mk(tH,SW,SH,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,L"hudless");mk(tUI,SW,SH,a.t.r?a.t.f:DXGI_FORMAT_B8G8R8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,L"ui");
+ mk(tH,SW,SH,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,L"hudless");if(fgOn>0)mk(tUI,SW,SH,a.t.r?a.t.f:DXGI_FORMAT_B8G8R8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,L"ui");
  /* 常數 */
  Cb c{};c.R[0]=RW;c.R[1]=RH;c.O[1]=SH+2;for(int k=0;k<3;k++)c.lay[k]=(int32_t)cur.lay[k];c.J[0]=cur.jx;c.J[1]=cur.jy;c.T[0]=cur.tanX;c.T[1]=cur.tanY;c.Out[0]=SW;c.Out[1]=SH;c.sharp=cur.sharp;c.hand=cur.hand;c.fade=cur.fade;c.pad=cur.pad[0];c.swap=(float)(((int)cur.n*37)%997);put(c.prev,relPrev(false));put(c.sky,relPrev(true));
  double wx=(double)rawX-cur.sumX,wy=(double)rawY-cur.sumY;bool wo=have&&cur.warp>.5f&&locked&&cur.play>.5f&&fgOn<=0&&fabs(wx)<4000&&fabs(wy)<4000;
@@ -253,11 +271,11 @@ static void draw(bool fresh,sl::FrameToken*tk){
  lastWarpX=rawX;lastWarpY=rawY;memcpy(cbP+fi*CBS,&c,sizeof c);const D3D12_GPU_VIRTUAL_ADDRESS cb=cbR->GetGPUVirtualAddress()+fi*CBS;const UINT D=fi*24;
  auto bind=[&]{cl->SetDescriptorHeaps(1,&hS);cl->SetComputeRootSignature(rs);cl->SetGraphicsRootSignature(rs);cl->SetComputeRootConstantBufferView(0,cb);cl->SetGraphicsRootConstantBufferView(0,cb);cl->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);D3D12_VIEWPORT v{0,0,(float)SW,(float)SH,0,1};D3D12_RECT r{0,0,SW,SH};cl->RSSetViewports(1,&v);cl->RSSetScissorRects(1,&r);};
  const auto SR=(D3D12_RESOURCE_STATES)(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);bind();
- const bool ui=a.t.r!=nullptr;
- if(ui){to(tUI,D3D12_RESOURCE_STATE_COPY_DEST);D3D12_TEXTURE_COPY_LOCATION d{},s{};d.pResource=tUI.r;s.pResource=a.t.r;D3D12_BOX b{0,0,0,std::min<UINT>(SW,a.t.w),std::min<UINT>(SH,a.t.h),1};cl->CopyTextureRegion(&d,0,0,0,&s,&b);to(tUI,SR);}
+ const bool ui=a.t.r!=nullptr,uc=ui&&fgOn>0;/* 只有補幀需要另存一份介面，沒補幀時直接讀共用畫面，省一次整張複製 */
+ if(uc){to(tUI,D3D12_RESOURCE_STATE_COPY_DEST);D3D12_TEXTURE_COPY_LOCATION d{},s{};d.pResource=tUI.r;s.pResource=a.t.r;D3D12_BOX b{0,0,0,std::min<UINT>(SW,a.t.w),std::min<UINT>(SH,a.t.h),1};cl->CopyTextureRegion(&d,0,0,0,&s,&b);to(tUI,SR);}
  if(fresh&&ui){
   to(tC,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);to(tD,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);to(tM,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);srv(D,a.t);srv(D+1,Tex{});srv(D+2,Tex{});uav(D+3,tC);uav(D+4,tD);uav(D+5,tM);
-  cl->SetPipelineState(psU);cl->SetComputeRootDescriptorTable(1,gpu(D));cl->SetComputeRootDescriptorTable(2,gpu(D+3));cl->Dispatch((RW+7)/8,(RH+7)/8,1);to(tC,SR);to(tD,SR);to(tM,SR);srcOk=true;upOk=false;
+  cl->SetPipelineState(psU);cl->SetComputeRootDescriptorTable(1,gpu(D));cl->SetComputeRootDescriptorTable(2,gpu(D+3));cl->Dispatch((RW+7)/8,(RH+7)/8,1);to(tC,SR);to(tD,SR);to(tM,SR);srcOk=true;upOk=false;tqAt(fi,1);
   if(tk){p_slSetConstants(consts(),*tk,vp);
    /* 換模式或尺寸後重新嘗試；連續失敗就改用一般放大並通知遊戲，不會停在舊畫面 */
    static float lw=0;static int lm=-1,nb=0;static bool dead=false;sl::DLSSOptions o=srOpt();if(hasSR&&((int)o.mode!=lm||lw!=cur.RW)){lm=(int)o.mode;lw=cur.RW;ngxBad=0;nb=0;dead=false;badEval=0;srHide=3;/* 先確認成功才顯示結果 */sl::Result r=slDLSSSetOptions(vp,o);lg("DLSS 模式 %d %u×%u → %d×%d：%d",lm,RW,RH,SW,SH,(int)r);}
@@ -265,17 +283,19 @@ static void draw(bool fresh,sl::FrameToken*tk){
    if(hasSR&&!dead&&o.mode!=sl::DLSSMode::eOff&&badEval<30){
     to(tUp,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);sl::Resource rC(sl::ResourceType::eTex2d,tC.r,(uint32_t)SR),rD(sl::ResourceType::eTex2d,tD.r,(uint32_t)SR),rM(sl::ResourceType::eTex2d,tM.r,(uint32_t)SR),rU(sl::ResourceType::eTex2d,tUp.r,(uint32_t)D3D12_RESOURCE_STATE_UNORDERED_ACCESS);sl::Extent eR{0,0,RW,RH},eO{0,0,(uint32_t)SW,(uint32_t)SH};
     sl::ResourceTag tg[]={{&rC,sl::kBufferTypeScalingInputColor,sl::ResourceLifecycle::eOnlyValidNow,&eR},{&rU,sl::kBufferTypeScalingOutputColor,sl::ResourceLifecycle::eOnlyValidNow,&eO},{&rD,sl::kBufferTypeDepth,sl::ResourceLifecycle::eValidUntilPresent,&eR},{&rM,sl::kBufferTypeMotionVectors,sl::ResourceLifecycle::eValidUntilPresent,&eR}};
-    p_slSetTagForFrame(*tk,vp,tg,4,cl);const sl::BaseStructure*in[]={&vp};sl::Result r=p_slEvaluateFeature(sl::kFeatureDLSS,*tk,in,1,cl);/* 39：顯示記憶體接近上限的警告，畫面仍有效 */if(r==sl::Result::eWarnOutOfVRAM){vramLow=true;r=sl::Result::eOk;}upOk=r==sl::Result::eOk&&!srHide;if(r!=sl::Result::eOk&&badEval++<5)lg("DLSS 執行失敗 %d",(int)r);if(r==sl::Result::eOk)badEval=0;bind();to(tUp,SR);}}}
+    p_slSetTagForFrame(*tk,vp,tg,4,cl);const sl::BaseStructure*in[]={&vp};sl::Result r=p_slEvaluateFeature(sl::kFeatureDLSS,*tk,in,1,cl);/* 39：顯示記憶體接近上限的警告，畫面仍有效 */if(r==sl::Result::eWarnOutOfVRAM){vramLow=true;r=sl::Result::eOk;}upOk=r==sl::Result::eOk&&!srHide;if(r!=sl::Result::eOk&&badEval++<5)lg("DLSS 執行失敗 %d",(int)r);if(r==sl::Result::eOk)badEval=0;bind();to(tUp,SR);}}
+  tqAt(fi,2);}
  /* 3D 畫面 → 銳化與延遲補正 */
  D3D12_CPU_DESCRIPTOR_HANDLE rh=cpu(hR,NF+fi,dR),rb=cpu(hR,i,dR);dev->CreateRenderTargetView(tH.r,nullptr,rh);to(tH,D3D12_RESOURCE_STATE_RENDER_TARGET);cl->OMSetRenderTargets(1,&rh,FALSE,nullptr);
  if(have&&srcOk&&cur.play>-.5f){srv(D+6,Tex{});srv(D+7,tD);srv(D+8,upOk?tUp:tC);cl->SetPipelineState(psS);cl->SetGraphicsRootDescriptorTable(1,gpu(D+6));cl->DrawInstanced(3,1,0,0);}else{const float bg[4]={.149f,.145f,.141f,1};cl->ClearRenderTargetView(rh,bg,0,nullptr);}
  to(tH,SR);
  /* 疊上介面 */
  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=bb[i];b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;cl->ResourceBarrier(1,&b);cl->OMSetRenderTargets(1,&rb,FALSE,nullptr);
- if(ui){srv(D+9,tUI);srv(D+10,Tex{});srv(D+11,tH);cl->SetPipelineState(psF);cl->SetGraphicsRootDescriptorTable(1,gpu(D+9));cl->DrawInstanced(3,1,0,0);}else{const float bg[4]={.149f,.145f,.141f,1};cl->ClearRenderTargetView(rb,bg,0,nullptr);}
+ if(ui){srv(D+9,uc?tUI:a.t);srv(D+10,Tex{});srv(D+11,tH);cl->SetPipelineState(psF);cl->SetGraphicsRootDescriptorTable(1,gpu(D+9));cl->DrawInstanced(3,1,0,0);}else{const float bg[4]={.149f,.145f,.141f,1};cl->ClearRenderTargetView(rb,bg,0,nullptr);}
  std::swap(b.Transition.StateBefore,b.Transition.StateAfter);cl->ResourceBarrier(1,&b);
  if(tk&&fgOn>0&&have&&srcOk){sl::Resource rD(sl::ResourceType::eTex2d,tD.r,(uint32_t)SR),rM(sl::ResourceType::eTex2d,tM.r,(uint32_t)SR),rH(sl::ResourceType::eTex2d,tH.r,(uint32_t)SR),rI(sl::ResourceType::eTex2d,tUI.r,(uint32_t)SR);sl::Extent eR{0,0,RW,RH},eO{0,0,(uint32_t)SW,(uint32_t)SH};
   sl::ResourceTag tg[]={{&rD,sl::kBufferTypeDepth,sl::ResourceLifecycle::eValidUntilPresent,&eR},{&rM,sl::kBufferTypeMotionVectors,sl::ResourceLifecycle::eValidUntilPresent,&eR},{&rH,sl::kBufferTypeHUDLessColor,sl::ResourceLifecycle::eValidUntilPresent,&eO},{&rI,sl::kBufferTypeUIColorAndAlpha,sl::ResourceLifecycle::eValidUntilPresent,&eO}};sl::Result r=p_slSetTagForFrame(*tk,vp,tg,4,cl);static int e=0;if(r!=sl::Result::eOk&&e++<5)lg("補幀標記失敗 %d",(int)r);}
+ if(tq&&fresh&&ui){tqAt(fi,3);cl->ResolveQueryData(tq,D3D12_QUERY_TYPE_TIMESTAMP,fi*4,4,tqR,fi*32);tqOn[fi]=true;}
  CK(cl->Close());if(ui&&f12)que->Wait(f12,sv);ID3D12CommandList*L[]={cl};que->ExecuteCommandLists(1,L);
  if(tk)slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd,*tk);if(tk)slPCLSetMarker(sl::PCLMarker::ePresentStart,*tk);
  const bool vs=(cur.vsync>.5f&&(fgOn<=0||fgVs))||!tear;HRESULT h=sc?sc->Present(vs?1:0,vs?0:DXGI_PRESENT_ALLOW_TEARING):S_OK;
@@ -291,7 +311,7 @@ static void test(const char*in,const char*out,int mx,int my){FILE*f=fopen(in,"rb
  for(auto&a:atl)mk(a.t,wh[0],wh[1],DXGI_FORMAT_B8G8R8A8_UNORM,D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET|D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,L"atlas");
  UINT p=(wh[0]*4+255)&~255u;ID3D12Resource*u=tbuf(D3D12_HEAP_TYPE_UPLOAD,(UINT64)p*wh[1],D3D12_RESOURCE_STATE_GENERIC_READ);uint8_t*m;CK(u->Map(0,nullptr,(void**)&m));for(int y=0;y<wh[1];y++)memcpy(m+(size_t)y*p,v.data()+(size_t)y*wh[0]*4,wh[0]*4);
  idle();CK(al[0]->Reset());CK(cl->Reset(al[0],nullptr));D3D12_TEXTURE_COPY_LOCATION d{},s{};d.pResource=atl[ai].t.r;s.pResource=u;s.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;s.PlacedFootprint.Footprint={DXGI_FORMAT_B8G8R8A8_UNORM,(UINT)wh[0],(UINT)wh[1],1,p};cl->CopyTextureRegion(&d,0,0,0,&s,nullptr);CK(cl->Close());ID3D12CommandList*L[]={cl};que->ExecuteCommandLists(1,L);idle();
- locked=mx||my;rawX=(int64_t)cur.sumX+mx;rawY=(int64_t)cur.sumY+my;if(locked)cur.warp=1,cur.play=1;lg("play %f warp %f have %d",cur.play,cur.warp,have);UINT bi=0;auto*keep=f12;f12=nullptr;draw(true,nullptr);f12=keep;idle();
+ locked=mx||my;rawX=(int64_t)cur.sumX+mx;rawY=(int64_t)cur.sumY+my;if(locked)cur.warp=1,cur.play=1;lg("play %f warp %f have %d",cur.play,cur.warp,have);UINT bi=0;auto*keep=f12;f12=nullptr;draw(true,nullptr);f12=keep;idle();for(int i=0;i<(int)NF;i++)tqGet(i);lg("計時 %d 次：拆解 %.3f DLSS %.3f 合成 %.3f ms",gN,gT[0],gT[1],gT[2]);
  Tex b;b.r=bb[bi];b.s=D3D12_RESOURCE_STATE_COMMON;p=(SW*4+255)&~255u;ID3D12Resource*k=tbuf(D3D12_HEAP_TYPE_READBACK,(UINT64)p*SH*2,D3D12_RESOURCE_STATE_COPY_DEST);CK(al[0]->Reset());CK(cl->Reset(al[0],nullptr));to(b,D3D12_RESOURCE_STATE_COPY_SOURCE);to(tM,D3D12_RESOURCE_STATE_COPY_SOURCE);d={};d.pResource=k;d.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;d.PlacedFootprint.Footprint={DXGI_FORMAT_R8G8B8A8_UNORM,(UINT)SW,(UINT)SH,1,p};s={};s.pResource=b.r;cl->CopyTextureRegion(&d,0,0,0,&s,nullptr);UINT mp=((UINT)cur.RW*4+255)&~255u;d.PlacedFootprint.Offset=((UINT64)p*SH+511)&~511ull;d.PlacedFootprint.Footprint={DXGI_FORMAT_R16G16_FLOAT,(UINT)cur.RW,(UINT)cur.RH,1,mp};s.pResource=tM.r;cl->CopyTextureRegion(&d,0,0,0,&s,nullptr);CK(cl->Close());que->ExecuteCommandLists(1,L);idle();
  CK(k->Map(0,nullptr,(void**)&m));f=fopen(out,"wb");int hd[4]={SW,SH,(int)cur.RW,(int)cur.RH};fwrite(hd,4,4,f);for(int y=0;y<SH;y++)fwrite(m+(size_t)y*p,4,SW,f);const uint8_t*mm=m+d.PlacedFootprint.Offset;for(int y=0;y<(int)cur.RH;y++)fwrite(mm+(size_t)y*mp,4,(int)cur.RW,f);fclose(f);lg("測試完成");TerminateProcess(GetCurrentProcess(),0);}
 #endif
@@ -302,27 +322,33 @@ static void render(){
 #endif
  draw(false,nullptr);say("V");double t0=nowMs(),stT=t0;bool lastPlay=false;double lastOut=0;
  while(!quit){
+#ifdef SWAPTEST
+  /* 開發測試：每幾幀重建一次交換鏈 */{static int k=0;if(++k%5==0&&k<=200){mkSwap(false);draw(false,nullptr);if(k%50==0)lg("重建 %d 次，裝置狀態 0x%08lx，計時 %d",k/5,(unsigned long)dev->GetDeviceRemovedReason(),gN);}}
+#endif
   const bool play=have&&cur.play>.5f&&focus;sl::FrameToken*tk=nullptr;
   const bool warp=play&&cur.warp>.5f&&locked;
-  setFg(play?(int)cur.fg:0,cur.pad[2]);setRx(hasFG&&fgOn>0?std::max(1,(int)cur.rx):(int)cur.rx,cur.cap>0?(int)(1e6f/cur.cap):0);
+  setFg(play?(int)cur.fg:0,cur.pad[2]);
+  /* 遊玩中連續 10 秒沒有補幀才卸載：開關選單時不會來回重建 */
+  if(swFg&&hasFG&&play&&cur.fg==0){if(!fgIdle)fgIdle=nowMs();else if(nowMs()-fgIdle>10000){mkSwap(false);fgIdle=0;}}else fgIdle=0;const double c0=nowMs();setRx(hasFG&&fgOn>0?std::max(1,(int)cur.rx):(int)cur.rx,cur.cap>0?(int)(1e6f/cur.cap):0);
   if(slm&&p_slGetNewFrameToken&&(hasSR||hasFG||hasRX)){frame++;if(p_slGetNewFrameToken(tk,&frame)!=sl::Result::eOk)tk=nullptr;}
   if(tk&&hasRX)slReflexSleep(*tk);
   /* 等新的畫面；延遲補正開啟時，滑鼠有動也重畫 */
-  bool any=false,fresh=false;double w0=nowMs();
+  bool any=false,fresh=false;double w0=nowMs(),c1=w0;
   for(;;){std::deque<Job> q;{std::lock_guard<std::mutex> l(jobMx);if(!jobs.empty()){q.push_back(jobs.front());jobs.pop_front();/* 積太多就丟掉最舊的，避免越來越慢 */while(jobs.size()>2){say("R %d",jobs.front().id);CloseHandle(jobs.front().h);jobs.pop_front();}}}
-   if(!q.empty()){if(tk)slPCLSetMarker(sl::PCLMarker::eSimulationStart,*tk);fresh=take(q.front());any=true;break;}
+   if(!q.empty()){if(tk)slPCLSetMarker(sl::PCLMarker::eSimulationStart,*tk);c1=nowMs();fresh=take(q.front());any=true;break;}
    if(quit)break;if(warp&&fgOn<=0&&((double)rawX!=lastWarpX||(double)rawY!=lastWarpY)){if(tk)slPCLSetMarker(sl::PCLMarker::eSimulationStart,*tk);any=true;break;}
    if(nowMs()-w0>250)break;WaitForSingleObject(evt,4);}
   if(quit)break;
   if(tk){if(!any)slPCLSetMarker(sl::PCLMarker::eSimulationStart,*tk);slPCLSetMarker(sl::PCLMarker::eSimulationEnd,*tk);slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart,*tk);}
   /* 補幀中，只有介面變動時不另外送出，避免打亂補幀節奏 */
-  if(any&&!(fgOn>0&&!fresh)){draw(fresh,tk);if(fresh){nOut++;prv=cur;}lastOut=nowMs();}
+  if(any&&!(fgOn>0&&!fresh)){const double c2=nowMs();draw(fresh,tk);if(fresh){cT[0]+=w0-c0;cT[1]+=c1-w0;cT[2]+=c2-c1;cT[3]+=nowMs()-c2;cN++;}if(fresh){nOut++;prv=cur;}lastOut=nowMs();}
   else if(tk){slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd,*tk);slPCLSetMarker(sl::PCLMarker::ePresentStart,*tk);slPCLSetMarker(sl::PCLMarker::ePresentEnd,*tk);}
   static int gen=0;static unsigned st=0;if(hasFG&&fgOn>0){sl::DLSSGState s{};if(slDLSSGGetState(sl::ViewportHandle(0),s,nullptr)==sl::Result::eOk){fgVs=s.bIsVsyncSupportAvailable==sl::Boolean::eTrue;if((int)s.numFramesToGenerateMax>fgMax)fgMax=(int)s.numFramesToGenerateMax;if(s.bIsDynamicMFGSupported==sl::Boolean::eTrue&&!dynBad&&fgMax>1)fgDyn=true;gen+=(int)s.numFramesActuallyPresented;st|=(unsigned)s.status;}}
   double t=nowMs();if(t-stT>=1000){double k=1000/(t-stT);float lat=0;if(hasRX){static sl::ReflexState rs;rs=sl::ReflexState{};if(slReflexGetState(rs)==sl::Result::eOk){const auto&r=rs.frameReport[sl::kReflexFrameReportCount-1];if(r.gpuRenderEndTime>r.simStartTime)lat=(r.gpuRenderEndTime-r.simStartTime)/1000.f;}}
    int vmb=0;{static IDXGIAdapter3*a3=nullptr;if(!a3)ada->QueryInterface(IID_IDXGIAdapter3,(void**)&a3);DXGI_QUERY_VIDEO_MEMORY_INFO q{};if(a3&&SUCCEEDED(a3->QueryVideoMemoryInfo(0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&q))){vmb=(int)(q.CurrentUsage>>20);vramLow=q.Budget&&q.CurrentUsage>q.Budget;static int vn=0;if(vn++%30==5)lg("顯示程式用了 %d MB，系統給的上限 %d MB",vmb,(int)(q.Budget>>20));}}
-   int pr=nPres.exchange(0),in=nIn.exchange(0),ou=nOut.exchange(0);say("S {\"in\":%.1f,\"real\":%.1f,\"out\":%.1f,\"dlss\":%d,\"fg\":%d,\"fgSt\":%u,\"rx\":%d,\"warp\":%d,\"lat\":%.2f,\"exact\":%d,\"rw\":%d,\"rh\":%d,\"vram\":%d,\"low\":%d,\"dyn\":%d,\"mul\":%.2f,\"fgMax\":%d,\"fgDyn\":%d}",in*k,ou*k,(fgOn>0?gen:pr)*k,upOk,fgOn==FG_DYN?1:fgOn>0?fgOn:0,st,rxOn,warp&&fgOn<=0,lat,exact,(int)cur.RW,(int)cur.RH,vmb,vramLow,fgOn==FG_DYN,ou>0?(double)(fgOn>0?gen:pr)/ou:0.0,fgMax,fgDyn);
-   static int ln=0;if(ln++<20||ln%10==0)lg("收 %.0f 真實 %.0f 顯示 %.0f DLSS %d 補幀 %d 狀態 %u Reflex %d 延遲 %.1f ms",in*k,ou*k,(fgOn>0?gen:pr)*k,upOk,fgOn,st,rxOn,lat);gen=0;st=0;stT=t;}
+   int pr=nPres.exchange(0),in=nIn.exchange(0),ou=nOut.exchange(0);const double gk=gN?1.0/gN:0,ck=cN?1.0/cN:0;char tb[200];snprintf(tb,sizeof tb,"\"g\":[%.2f,%.2f,%.2f],\"c\":[%.2f,%.2f,%.2f,%.2f],\"fgL\":%d,",gT[0]*gk,gT[1]*gk,gT[2]*gk,cT[0]*ck,cT[1]*ck,cT[2]*ck,cT[3]*ck,hasFG&&swFg);
+   say("S {%s\"in\":%.1f,\"real\":%.1f,\"out\":%.1f,\"dlss\":%d,\"fg\":%d,\"fgSt\":%u,\"rx\":%d,\"warp\":%d,\"lat\":%.2f,\"exact\":%d,\"rw\":%d,\"rh\":%d,\"vram\":%d,\"low\":%d,\"dyn\":%d,\"mul\":%.2f,\"fgMax\":%d,\"fgDyn\":%d}",tb,in*k,ou*k,(fgOn>0?gen:pr)*k,upOk,fgOn==FG_DYN?1:fgOn>0?fgOn:0,st,rxOn,warp&&fgOn<=0,lat,exact,(int)cur.RW,(int)cur.RH,vmb,vramLow,fgOn==FG_DYN,ou>0?(double)(fgOn>0?gen:pr)/ou:0.0,fgMax,fgDyn);
+   static int ln=0;if(ln++<20||ln%10==0)lg("收 %.0f 真實 %.0f 顯示 %.0f DLSS %d 補幀 %d 狀態 %u Reflex %d 延遲 %.1f ms %s",in*k,ou*k,(fgOn>0?gen:pr)*k,upOk,fgOn,st,rxOn,lat,tb);for(auto&x:gT)x=0;for(auto&x:cT)x=0;gN=cN=0;gen=0;st=0;stT=t;}
   if(play!=lastPlay)lastPlay=play;(void)lastOut;}
  setFg(0,0);if(sc)sc->Present(0,0);idle();if(p_slShutdown)p_slShutdown();
  PostMessageW(wnd,WM_APP+9,0,0);}
