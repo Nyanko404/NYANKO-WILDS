@@ -4,9 +4,10 @@ vec3 y2(vec3 c){c=c/(1.+luma(c));return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(
 vec3 yi(vec3 c){float t=c.x-c.z;vec3 r=max(vec3(t+c.y,c.x+c.z,t-c.y),vec3(0));return r/max(1.-luma(r),.004);}
 vec3 cub(sampler2D t,vec2 uv,vec2 sz){vec2 p=uv*sz,c=floor(p-.5)+.5,f=p-c;vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2,o=w2/w;vec2 a=(c-1.)/sz,b=(c+o)/sz,d=(c+2.)/sz;
  vec4 s=vec4(textureLod(t,vec2(b.x,a.y),0.).rgb,1.)*w.x*w0.y+vec4(textureLod(t,vec2(a.x,b.y),0.).rgb,1.)*w0.x*w.y+vec4(textureLod(t,b,0.).rgb,1.)*w.x*w.y+vec4(textureLod(t,vec2(d.x,b.y),0.).rgb,1.)*w3.x*w.y+vec4(textureLod(t,vec2(b.x,d.y),0.).rgb,1.)*w.x*w3.y;return max(s.rgb/s.a,vec3(0));}
-uniform sampler2D uPZN,uPVel;uniform vec2 uGRes;
+uniform sampler2D uPZN,uPVel;uniform vec2 uGRes;uniform float uZok;/* 剛換過解析度時沒有上一幀的深度，不能拿來判斷 */
 /* 歷史位置附近上一幀有沒有移動物體；鬼影幾乎都來自這裡 */
-float wasDyn(vec2 h){vec2 f=h*uSrc-.5;ivec2 b=ivec2(floor(f)),g=ivec2(uSrc)-1;float a=0.;for(int i=0;i<4;i++)a=max(a,texelFetch(uPVel,clamp(b+ivec2(i&1,i>>1),ivec2(0),g),0).a);return a;}
+/* 現在的判斷取 3×3 最近的表面，會往外多一圈；會動的像素也要用同樣大小的範圍去比，否則輪廓外圍每幀都被當成剛露出來而閃爍 */
+bool wasDyn(vec2 h,bool dyn){ivec2 b=ivec2(floor(h*uSrc)),g=ivec2(uSrc)-1;if(!dyn)return texelFetch(uPVel,clamp(b,ivec2(0),g),0).a>.5;for(int i=0;i<9;i++)if(texelFetch(uPVel,clamp(b+ivec2(i%3-1,i/3-1),ivec2(0),g),0).a>.5)return true;return false;}
 /* 把歷史顏色沿著「往平均色」的方向夾回範圍內，比逐軸夾取更不會留下偏色的殘影 */
 vec3 clipTo(vec3 p,vec3 c,vec3 e){vec3 v=p-c,a=abs(v)/max(e,vec3(1e-4));float m=max(a.x,max(a.y,a.z));return m>1.?c+v/m:p;}
 #if UP==1
@@ -17,9 +18,9 @@ void main(){vec2 sp=(vq+uJitter)*uSrc;ivec2 ip=ivec2(floor(sp)),mx=ivec2(uSrc)-1
  m/=9.;vec3 sd=sqrt(max(m2/9.-m*m,0.));vec3 rel=relPos(vq+uJitter,md);vec4 mv0=texelFetch(gVel,mq,0);bool dyn=mv0.a>.5;vec4 q=uPVP*vec4(rel+(uEye-uPrevEye)*(md>=1.?0.:1.),1.);vec2 h=q.xy/q.w*.5+.5-uJitter;if(dyn)h=vq-mv0.xy;
  bool ok=uOn>.5&&(dyn||q.w>0.)&&all(greaterThan(h,vec2(0)))&&all(lessThan(h,vec2(1)));float A=ok?textureLod(uHist,h,0.).a*16.:0.,mv=length((h-vq)*uDst);
  /* 露出區：上一幀那裡是更近的東西，歷史顏色不屬於這個表面 */
- if(ok&&!dyn&&md<1.){vec2 f=h*uGRes-.5;ivec2 b=ivec2(floor(f)),g=ivec2(uGRes)-1;float z=0.;for(int i=0;i<4;i++)z=max(z,texelFetch(uPZN,clamp(b+ivec2(i&1,i>>1),ivec2(0),g),0).x);A*=smoothstep(.04,.012,(q.w-z)/q.w);}
+ if(ok&&!dyn&&md<1.&&uZok>.5){vec2 f=h*uGRes-.5;ivec2 b=ivec2(floor(f)),g=ivec2(uGRes)-1;float z=0.;for(int i=0;i<4;i++)z=max(z,texelFetch(uPZN,clamp(b+ivec2(i&1,i>>1),ivec2(0),g),0).x);A*=smoothstep(.04,.012,(q.w-z)/q.w);}
  /* 露出區（移動物體）：現在是靜態背景、上一幀卻是會動的東西，歷史整筆作廢；反之亦然 */
- if(ok&&A>0.&&(wasDyn(h)>.5)!=dyn)A=0.;
+ if(ok&&A>0.&&wasDyn(h,dyn)!=dyn)A=0.;
  A=min(A,mix(mix(dyn?10.:16.,dyn?4.:6.,sat(mv*.05)),1.2,sat(rx*1.3)));
  /* 累積越多，重建核越窄，細節越銳利 */
  float kb=mix(1.,clamp(uDst.x/uSrc.x,1.,1.9),sat(A*.25)),w=0.;vec3 c=vec3(0);for(int i=0;i<9;i++){vec2 d=(vec2(ip+ivec2(i%3-1,i/3-1))+.5-sp)*kb;float k=lz2(dot(d,d));c+=S9[i]*k;w+=k;}
@@ -31,12 +32,12 @@ void main(){vec2 sp=(vq+uJitter)*uSrc;ivec2 ip=ivec2(floor(sp)),mx=ivec2(uSrc)-1
 #else
 void main(){vec2 sp=(vq+uJitter)*uSrc;ivec2 ip=ivec2(floor(sp));ivec2 mx=ivec2(uSrc)-1;vec3 m=vec3(0),m2=vec3(0),lo=vec3(9),hi=vec3(-9),c=vec3(0);float w=0.,md=2.,rx=0.;ivec2 mq=ip;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=clamp(ip+ivec2(x,y),ivec2(0),mx);vec4 s4=texelFetch(uCur,q,0);rx=max(rx,1.-s4.a);vec3 s=y2(max(s4.rgb,vec3(0)));vec2 d=vec2(q)+.5-sp;float k=exp(-2.6*dot(d,d));c+=s*k;w+=k;m+=s;m2+=s*s;lo=min(lo,s);hi=max(hi,s);float zd=texelFetch(gDep,q,0).r;if(zd<md){md=zd;mq=q;}}c/=w;m/=9.;vec3 sd=sqrt(max(m2/9.-m*m,0.));
  vec3 rel=relPos(vq+uJitter,md);vec4 mv0=texelFetch(gVel,mq,0);bool dyn=mv0.a>.5;vec4 q=uPVP*vec4(rel+(uEye-uPrevEye)*(md>=1.?0.:1.),1.);vec2 h=q.xy/q.w*.5+.5-uJitter;if(dyn)h=vq-mv0.xy;
- if(uOn<.5||q.w<=0.||any(lessThan(h,vec2(0)))||any(greaterThan(h,vec2(1)))||(wasDyn(h)>.5)!=dyn){gl_FragColor=vec4(yi(c),1.);return;}
+ if(uOn<.5||q.w<=0.||any(lessThan(h,vec2(0)))||any(greaterThan(h,vec2(1)))||wasDyn(h,dyn)!=dyn){gl_FragColor=vec4(yi(c),1.);return;}
  vec3 p=y2(cub(uHist,h,uDst));float mv=length((h-vq)*uDst);float g=mix(1.5,1.,sat(mv*.1));vec3 a=max(lo,m-sd*g),b=min(hi,m+sd*g);vec3 pc=clipTo(p,(a+b)*.5,(b-a)*.5+.002);
  float up=uSrc.x/uDst.x;vec2 nd=fract(sp)-.5;float cl=mix(1.,exp(-3.*dot(nd,nd)),sat(2.-up*2.));float al=mix(.055,.16,sat(mv*.04))*cl;if(uStill>8.)pc=mix(pc,p,.85);if(dyn)al=max(al,.10*cl);al=max(al,.45*sat(rx*1.3));al=uStill>8.?max(1./(uStill+2.),.012):al;
  gl_FragColor=vec4(yi(mix(pc,c,al)),1.);if(nanV(gl_FragColor))gl_FragColor=vec4(yi(c),1.);}
 #endif
-`,{uCur:u(null),uHist:u(null),gDep:G.gDep,gVel,uPVel:u(null),uPZN:u(null),uGRes:u(V2()),uOn:u(0),uStill:u(0),uSrc:u(V2()),uDst:u(V2())},{UP:0,GMV:'.8',SHC:'.7'});
+`,{uCur:u(null),uHist:u(null),gDep:G.gDep,gVel,uPVel:u(null),uPZN:u(null),uZok:u(1),uGRes:u(V2()),uOn:u(0),uStill:u(0),uSrc:u(V2()),uDst:u(V2())},{UP:0,GMV:'.8',SHC:'.7'});
 /* 景深：依實際焦距的散景圓，金角螺旋取樣 */
 const dofPass=pass(COMMON+`uniform sampler2D uCur,gDep;uniform float uFocus,uApt;float coc(vec2 q){float z=linZ(textureLod(gDep,q,0.).r);return clamp(abs(1./uFocus-1./z)*uApt,0.,1.)*(z<max(1.2,uFocus)?0.:1.);}void main(){float c0=coc(vq);vec3 s=textureLod(uCur,vq,0.).rgb;float w=1.;float z0=linZ(textureLod(gDep,vq,0.).r);float r=c0*.012;if(r*uRes.y>.6)for(int i=1;i<40;i++){float a=float(i)*2.39996;vec2 o=vec2(cos(a)*uRes.y/uRes.x,sin(a))*sqrt(float(i)/40.)*r;vec2 q=vq+o;float z=linZ(textureLod(gDep,q,0.).r);float k=z<z0?1.:coc(q)/max(c0,.001);k=z>z0?min(1.,k):sat(coc(q)*.012/max(length(o),1e-5));s+=min(textureLod(uCur,q,0.).rgb,vec3(20.))*k;w+=k;}gl_FragColor=vec4(s/w,1.);}`,{uCur:u(null),gDep:G.gDep,uFocus:u(30),uApt:u(4)});
 /* 相機運動模糊 */

@@ -1,14 +1,34 @@
 # NYANKO WILDS／喵境荒野
 
-我做的瀏覽器體素遊戲：日式和風村莊、火山與大海、24 種生態系、可破壞地形、槍械與冷兵器、天氣與水體，以及每個地區各自的背景音樂。
+我做的體素遊戲：日式和風村莊、火山與大海、24 種生態系、可破壞地形、槍械與冷兵器、天氣與水體、即時光線追蹤，以及每個地區各自的背景音樂。貼圖、聲音與地形全部由程式產生。
 
-![主選單](screenshot.png)
+![日式和風村莊](docs/img/village.jpg)
 
-![日式和風村莊](screenshot-village.png)
+| | |
+|---|---|
+| ![彩色玻璃透光](docs/img/rt_glass.jpg) | ![水下焦散](docs/img/rt_caustic_under.jpg) |
+| 陽光穿過彩色玻璃（左關、右開） | 水下焦散（左：簡化的固定花紋，右：依水面計算） |
+| ![水邊焦散](docs/img/rt_caustic_wall.jpg) | ![次表面散射](docs/img/rt_sss.jpg) |
+| 水面反射到屋簷下的波光（左關、右開） | 樹葉、雪與冰透光（左關、右開） |
+
+**[技術說明：生成、材質、光照、光線追蹤等算法的詳細講解 →](docs/TECH.md)**
+
+## 三個版本
+
+| | 網頁版 | Windows 版 | Linux 版（Wine） |
+|---|---|---|---|
+| 繪圖介面 | WebGL2 | Direct3D 12／11、Vulkan | Vulkan（經 DXVK 或直接輸出） |
+| 光線追蹤 | 無 | 九項，可單獨開關 | 九項，可單獨開關 |
+| 升頻 | FSR 1、FSR 3.1 式時序升頻 | 左列，加上 DLSS | FSR 1、FSR 3.1 式時序升頻 |
+| 補幀 | 內建 | 內建；DLSS 2～6 倍與動態（依顯示卡） | 內建 |
+
+DLSS 需要 GeForce RTX；補幀需要 RTX 40 系列以上，3～6 倍與動態補幀需要 RTX 50 系列。我實測的機種是 RTX 4050 筆電（2 倍）。NVIDIA 的檔案依授權不放在這個儲存庫。
+
+遊戲以 WebGL2 撰寫，由 ANGLE 轉成各種繪圖介面：Direct3D 11 直接呼叫，Direct3D 12 經過 D3D11On12。DLSS、補幀與輸出則由另外寫的 Direct3D 12 程式負責。
 
 ## 執行
 
-用 Chrome 或 Edge 開啟 `index.html`。需要支援 WebGL2 的顯示卡，並需要網路載入 three.js r160 與字型。第一次開啟要編譯光影、生成貼圖，會比較久。
+網頁版：用 Chrome 或 Edge 開啟 `index.html`。需要支援 WebGL2 的顯示卡，並需要網路載入 three.js r160 與字型。第一次開啟要編譯光影、生成貼圖，會比較久。
 
 畫面不順時，到「設定 → 畫質」選低一級。進度存在瀏覽器裡。
 
@@ -16,9 +36,36 @@
 
 WASD 移動　滑鼠 視角　左鍵 挖掘／攻擊　右鍵 放置／瞄準／格擋　中鍵 取樣  
 空白鍵 跳躍（創造模式連按兩下飛行）　左 Shift 衝刺　X 潛行　F8 補幀  
-R 裝填　G 檢視武器　L 手電筒　T 第一／第三人稱（預設第一人稱）  
+R 裝填　G 檢視武器　L 手電筒（滾輪調整聚光）　T 第一／第三人稱（預設第一人稱）  
 E 背包與製作　F 互動／開關門　M 地圖　J 日誌　Q 丟出（生存）　Z 望遠　F2 拍照  
 C4：左鍵投擲、右鍵引爆。所有按鍵可在 設定 → 操作 修改。
+
+## 1.4 更新
+
+**光線追蹤**：反射、陰影、環境光遮蔽、全域照明、折射與透明、焦散、次表面散射、體積光與霧、音效。做法見[技術說明](docs/TECH.md#7-光線追蹤的九個項目)。
+
+**瓷磚與建材**
+
+- 新增 46 種：釉面磁磚、錢湯方磚、六角磚、魚鱗磚、地鐵磚、人字拼磚、麻葉磚、市松磚、七寶磚、青花磚、星紋磚、馬賽克磚、棋盤磚、大理石、水磨石、瓦當、赤陶磚、金銀箔磚、仿古磚、海鼠壁。
+- 方塊著色減少不必要的貼圖讀取與雜訊計算。
+
+![瓷磚與建材](docs/img/tiles.jpg)
+
+
+**音樂與音效**
+
+- 所有音效重新合成：分層、依材質區分，並有多個版本輪流播放；新增生物、鳥、蟋蟀、海浪與水下等聲音。
+- 28 首曲目保留，改用取樣樂器並加入低音、副旋律與段落變化。
+
+**操作與畫面**
+
+- 登山手電筒可用滾輪調整聚散；視野開到 110° 時手臂不再斷開。
+- 移動、轉頭與光源熄滅時的拖影減少；武器與金屬方塊不再閃爍；光不會穿過地形。
+
+**電腦版**
+
+- Direct3D 12、Direct3D 11、Vulkan 三種繪圖介面；DLSS 超解析、多倍補幀與 NVIDIA Reflex。
+- 新增以 Wine 執行的 Linux 版。
 
 ## 1.2 更新
 
@@ -68,18 +115,17 @@ C4：左鍵投擲、右鍵引爆。所有按鍵可在 設定 → 操作 修改�
 
 ## 光追核心助手（選用）
 
-瀏覽器沒有開放顯示卡的光追核心，所以另外提供 `nyanko-rt`。先執行它，再開遊戲；設定 → 光影會顯示連線狀態。
+瀏覽器沒有開放顯示卡的光追核心，所以電腦版另外附上 `nyanko-rt`，會自動啟動；設定 → 光影會顯示連線狀態。
 
 - 需要支援 Vulkan 光線查詢的顯示卡，例如 GeForce RTX、Radeon RX 6000 以上、Intel Arc。
-- 只加速間接光；反射與陰影仍由遊戲的著色器計算。
+- 負責全域照明；其他光追項目由遊戲的著色器計算。
 - 只接受本機連線。沒有執行，或中途關閉，遊戲會自動改用著色器。
 - 原始碼在 `rt-helper/`，以 `cargo build --release` 建置。
 
 ## 已知限制
 
-- 沒有 DLSS 與 DLSS 補幀：需要 NVIDIA 顯示卡才能開發與驗證，尚未完成。
 - 玻璃、模型類方塊、海中擺設和遠景，不會出現在「畫面外」的反射裡。
-- 補幀在快速轉頭時，邊緣仍可能有輕微殘影，可按 F8 關閉。
+- 內建補幀在快速轉頭時，邊緣仍可能有輕微殘影，可按 F8 關閉。
 
 ## 1.0 更新
 
@@ -102,7 +148,7 @@ npm install
 npm run build
 ```
 
-`build.js` 會把 `src/` 合併成單一的 `index.html`。
+`build.js` 會把 `src/` 合併成 `out/wilds.html`（完整版）與 `out/wilds-web.html`（網頁版）；`index.html` 就是網頁版。
 
 Windows 版：備妥 Electron 45、`resedit`、`@electron/fuses` 與 @fontsource 字型後，依序執行 `python3 app/fonts.py <字型> src app/www/fonts`、`node app/build-www.js`、`node app/desktop/build.js <Electron> <node_modules> <輸出>`。
 
@@ -113,11 +159,15 @@ Windows 版：備妥 Electron 45、`resedit`、`@electron/fuses` 與 @fontsource
 | `src/03`～`08` | 著色器、材質、貼圖、算圖流程 |
 | `src/09`～`13` | 武器、粒子、生物、玩家、門、音樂、遊戲邏輯 |
 | `src/14`～`15` | 介面、自動畫質、預載、光追助手連線、主迴圈 |
-| `rt-helper/` | 光追核心助手（Rust，選用） |
+| `rt-helper/` | 光追核心助手（Rust） |
+| `dx-helper/` | DLSS 顯示程式（C++，Direct3D 12 與 NVIDIA Streamline，需自備 SDK） |
+| `app/desktop/`、`app/linux/` | Windows 外殼、Linux 啟動腳本 |
+| `docs/` | 技術說明與圖片 |
 
 ## 第三方內容
 
 - [three.js](https://github.com/mrdoob/three.js) r160（MIT）；SMAA 著色器與查表取自其範例。
 - 「FSR 3.1 式時序升頻」是依公開做法自行撰寫的 WebGL2 版本，不是 AMD 官方套件。
 - 字型：Barlow Condensed、Noto Sans TC、Noto Serif TC（SIL OFL 1.1）；EXE 外殼：Electron（MIT）與 Chromium。
+- Linux 版使用 [DXVK](https://github.com/doitsujin/dxvk)（zlib）與 [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton)（LGPL-2.1）；DLSS 顯示程式使用 [NVIDIA Streamline](https://github.com/NVIDIA-RTX/Streamline)。
 - `rt-helper` 使用 [wgpu](https://github.com/gfx-rs/wgpu)、tungstenite、bytemuck、pollster。

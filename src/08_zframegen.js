@@ -36,7 +36,7 @@ const FG_REJ={turn:.21,move:7,fov:5};
 const fg={run:false,pend:false,have:false,i:0,iv:16.7,out:60,hz:60,l:0,k:0,S:new Float32Array(90),T:new Float32Array(90),rt:null,mf:null,key:'',msg:'待命',t:0,f0:0,since:0,lock:0,low:0,easy:0,rej:false,p:V3(),q:new THREE.Quaternion(),fov:0,force:false,
  /** 每次畫面更新都呼叫：估計螢幕更新率與實際輸出幀率 */
  tick(now){const d=now-this.l;this.l=now;if(d>2&&d<200){this.S[this.k++%90]=d;this.out+=(1000/d-this.out)*.06;if(this.k%30===0&&this.k>=90){this.T.set(this.S);this.T.sort();this.iv=this.T[9];this.hz=1000/this.iv;}}},
- want(){return(cfg.frameGen==='on'||cfg.frameGen==='auto'&&cfg.vsync)&&playing()&&!photo&&!shotRequest&&!gl.isContextLost();},
+ want(){return!dx.on&&(cfg.frameGen==='on'||cfg.frameGen==='auto'&&cfg.vsync)&&playing()&&!photo&&!shotRequest&&!gl.isContextLost();},
  start(){const {W,H}=view;this.rt??=[0,1].map(()=>mkRT({type:THREE.UnsignedByteType}));this.mf??=mkRT({minFilter:NF,magFilter:NF,depthBuffer:true});this.size(W,H);this.run=true;this.have=this.pend=false;this.since=0;this.low=this.easy=0;this.msg='運作中';gpuT.n=0;},
  size(W,H){const k=W+'x'+H;if(k===this.key)return;this.key=k;for(const r of this.rt)r.setSize(W,H);const w=Math.ceil(W/4),h=Math.ceil(H/4);this.mf.setSize(w,h);fgU.uMS.value.set(w,h);fgU.uDst.value.set(W,H);fgPts.geometry.setDrawRange(0,w*h);this.have=false;},
  stop(msg,lock=0){if(this.run){this.run=this.pend=this.have=false;for(const r of this.rt)r.setSize(1,1);this.mf.setSize(1,1);this.key='';gpuT.n=0;}this.t=0;this.msg=msg;if(lock){this.lock=lock;notify('補幀已自動關閉：'+msg);}},
@@ -60,4 +60,4 @@ const fg={run:false,pend:false,have:false,i:0,iv:16.7,out:60,hz:60,l:0,k:0,S:new
  show(){fgShow.uniforms.uB.value=this.rt[this.i].texture;fgShow.uniforms.uGrain.value=cfg.grain;drawQuad(fgShow,null);}
 };
 let fgMode='on';
-function toggleFrameGen(){if(cfg.frameGen!=='off'){fgMode=cfg.frameGen;cfg.frameGen='off';}else cfg.frameGen=fgMode;saveCfg();fg.reset();if(cfg.frameGen!=='off')holdForCompile();notify('補幀：'+({off:'關閉',auto:'自動',on:'開啟'})[cfg.frameGen]);}
+function toggleFrameGen(){if(dx.on){if(!dx.caps.fg){notify('DLSS 補幀無法使用：'+(dx.caps.whyFG||'不支援'));return;}cfg.dlssFg=cfg.dlssFg==='off'?dx.fgLast||'auto':(dx.fgLast=cfg.dlssFg,'off');saveCfg();notify('DLSS 補幀：'+({off:'關閉',auto:'自動',dynamic:'動態'}[cfg.dlssFg]||cfg.dlssFg+'×'));return;}if(cfg.frameGen!=='off'){fgMode=cfg.frameGen;cfg.frameGen='off';}else cfg.frameGen=fgMode;saveCfg();fg.reset();if(cfg.frameGen!=='off')holdForCompile();notify('補幀：'+({off:'關閉',auto:'自動',on:'開啟'})[cfg.frameGen]);}

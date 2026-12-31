@@ -138,12 +138,12 @@ const MAXC=7000,cubeGeo=new THREE.InstancedBufferGeometry(),cPos=new THREE.Insta
 const CUBE_VS=`attribute vec4 iPos,iRot,iMat,iTint;varying vec3 vU,vN,vT,vP;varying float vG,vFr;vec3 qr(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 void main(){float t=normal.y>.5?iMat.y:iMat.x;vec2 o=vec2(fract(iMat.z),fract(iMat.z*7.31))*(1.-iMat.w);vU=vec3((o+uv*iMat.w)*.98+.01,t-1.);vN=qr(iRot,normal);vT=iTint.rgb;vG=iTint.a;vec3 lp=position;vFr=0.;vec3 w=iPos.xyz+qr(iRot,lp*iPos.w);vP=w;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`;
 const cubeMat=mat({vs:CUBE_VS,fs:COMMON+GOUT+WET_LIB+`uniform sampler2DArray uAtlasC,uAtlasS,uAtlasE,uAtlasN;uniform float uNrmK;varying vec3 vU,vN,vT,vP;varying float vG,vFr;
-void main(){vec4 c=texture(uAtlasC,vU,-.6);if(c.a<.4)discard;vec4 s=texture(uAtlasS,vU,-.6);vec3 e=texture(uAtlasE,vU,-.6).rgb,d1=dFdx(vP),d2=dFdy(vP);vec3 g=normalize(vN);if(vFr>.5){g=normalize(cross(d1,d2));}
- vec2 a=dFdx(vU.xy),b=dFdy(vU.xy);vec3 q1=cross(d2,g),q0=cross(g,d1),T=q1*a.x+q0*b.x,Bt=q1*a.y+q0*b.y;float k=max(dot(T,T),dot(Bt,Bt));vec2 m=(texture(uAtlasN,vU,-.6).xy*2.-1.)*uNrmK;vec3 n=k>0.?normalize((T*m.x+Bt*m.y)*inversesqrt(k)+g*sqrt(max(.05,1.-dot(m,m)*.5))):g;if(nanV(n))n=g;
- vec3 al=c.rgb*c.rgb*vT;float ro=s.g,mi=1.;wetSurf(vU.xy*3.,vP,g,max(uWet*.8,soakAt(vP)),s.a,0.,s.b,al,ro,n,mi);gout(e*e*3.+c.rgb*c.rgb*vG,n,g,al,s.r,ro,s.b,1.,0.);}`});
+${LUT_LIB}void main(){vec4 c=texture(uAtlasC,vU,-.6);if(c.a<.4)discard;vec4 s=texture(uAtlasS,vU,-.6);vec3 e=vec3(0),d1=dFdx(vP),d2=dFdy(vP);vec3 g=normalize(vN);if(vFr>.5){g=normalize(cross(d1,d2));}
+ vec2 a=dFdx(vU.xy),b=dFdy(vU.xy);float eL=lut(uEmi,vU.z);if(eL<254.)e=textureGrad(uAtlasE,vec3(vU.xy,eL),a*.66,b*.66).rgb;vec3 q1=cross(d2,g),q0=cross(g,d1),T=q1*a.x+q0*b.x,Bt=q1*a.y+q0*b.y;float k=max(dot(T,T),dot(Bt,Bt));vec2 m=(texture(uAtlasN,vU,-.6).xy*2.-1.)*uNrmK;vec3 n=k>0.?normalize((T*m.x+Bt*m.y)*inversesqrt(k)+g*sqrt(max(.05,1.-dot(m,m)*.5))):g;if(nanV(n))n=g;
+ vec3 al=c.rgb*c.rgb*(vU.z>${T.TL_SQ-1.5}?mix(vec3(1),vT,sat(c.a*2.-1.)):vT);float ro=s.g,mi=1.;wetSurf(vU.xy*3.,vP,g,max(uWet*.8,soakAt(vP)),s.a,0.,s.b,al,ro,n,mi);gout(e*e*3.+c.rgb*c.rgb*vG,n,g,al,s.r,ro,s.b,1.,0.);}`});
 const cubeMesh=new THREE.Mesh(cubeGeo,cubeMat);cubeMesh.frustumCulled=false;scene.add(cubeMesh);
 const debris=[],drops=[],fallers=[];let cubeN=0;
-const tintOf=(id,x,z)=>{if(!TINTED[id])return[1,1,1];const t=blendedTint(Math.floor(x/B),Math.floor(z/B));return t.map(v=>v/128);};
+const tintOf=(id,x,z)=>{if(!TINTED[id])return BTINT[id]?.map(v=>v/128)??[1,1,1];const t=blendedTint(Math.floor(x/B),Math.floor(z/B));return t.map(v=>v/128);};
 /** vx,vy,vz：這一幀的位移（給時序超解析的動態向量） */
 function putCube(x,y,z,s,q,id,uvSeed,uvS,tint,glow=0,vx=0,vy=0,vz=0){if(MODEL[id]&&s>.9){putModel(x,y,z,s,q,id);return;}if(cubeN>=MAXC)return;const o=cubeN++*4,e=cVel.array;e[o]=vx;e[o+1]=vy;e[o+2]=vz;const a=cPos.array,b=cRot.array,c=cMat.array,d=cTint.array;a[o]=x;a[o+1]=y;a[o+2]=z;a[o+3]=s;b[o]=q[0];b[o+1]=q[1];b[o+2]=q[2];b[o+3]=q[3];c[o]=faceTile(id,FACE_X);c[o+1]=faceTile(id,FACE_Y);c[o+2]=uvSeed;c[o+3]=uvS;d[o]=tint[0];d[o+1]=tint[1];d[o+2]=tint[2];d[o+3]=glow;}
 const FACE_X=[1,0,0],FACE_Y=[0,1,0];

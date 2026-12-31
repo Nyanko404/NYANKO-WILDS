@@ -194,7 +194,7 @@ function* meshGen(chunk,cx,cz,solidGeo,glassGeo,mask=65535){
    const y=yi+MIN_Y,sky=open;if(T_OPAQUE[type]||isFoliage(type)||type===BLOCK.LAVA||T_COVER[type])open=0;
    if(luminousBlocks.has(type))lights.push({x,y,z,type});
    const style=STYLE[type];if(style==='metal'||style==='gem'||style==='patina')reflectors.push({x,y,z});
-   if(TINTED[type]&&!tint)tint=blendedTint(x,z);const tc=TINTED[type]?tint:WHITE_TINT;
+   if(TINTED[type]&&!tint)tint=blendedTint(x,z);const tc=TINTED[type]?tint:BTINT[type]??WHITE_TINT;
    if(isDoor(type)){let q=0;while(at(x,y-1-q,z)===type)q++;if(q%2===0)doors.push([x,y,z,at(x,y+1,z)===type?2:1,type]);continue;}
    if(MODEL[type]){appendModel(solidGeo,x,y,z,type,x0,z0,at,sky);continue;}
    if(type===BLOCK.CAMPFIRE){for(const [m,s] of campfireParts)for(const f of faceDefs)appendFace(solidGeo,x,y,z,m,f,x0,z0,map,s,WHITE_TINT,sky,m===CAMPFIRE_FLAME?F_FLAME:0);emit.push(x,y,z,0);continue;}
@@ -322,10 +322,16 @@ const voxTex=new THREE.Data3DTexture(new Uint8Array(VN*VN*VH*4),VN,VN,VH);voxTex
 for(let i=3;i<voxTex.image.data.length;i+=4)voxTex.image.data[i]=SDF_MAX;voxTex.needsUpdate=true;
 const voxSolid=t=>T_OPAQUE[t]===1||isFoliage(t)||t===BLOCK.LAVA||t>=217&&t<=228;
 const mi=(x,y,z)=>(((z&255)<<8)|(x&255))*VH+y;
-function voxelWriteChunk(c){const g=c.blocks,x0=c.cx*CS,z0=c.cz*CS;for(let z=0;z<CS;z++)for(let x=0;x<CS;x++){const o=((z0+z-g.z0)*GW+(x0+x-g.x0))*WORLD_H,m=mi(x0+x,0,z0+z);for(let y=0;y<VH;y++){const t=g.d[o+y];voxMirror[m+y]=voxSolid(t)?t:0;}}lavaVoxels(c.cx,c.cz);markVox(c.cx,c.cz,true,true);}
-function voxelClearChunk(cx,cz){for(let z=0;z<CS;z++)for(let x=0;x<CS;x++){const m=mi(cx*CS+x,0,cz*CS+z);voxMirror.fill(0,m,m+VH);}markVox(cx,cz,true,true);}
+/* 彩色玻璃不擋光，所以不算進距離場；另外記下位置，讓陽光射線知道會穿過哪一種玻璃 */
+const glCells=new Map(),glCode=t=>t>=256&&t<=270?t-255:0;let glDirty=true,glAt=0;
+/** 附近彩色玻璃的包圍盒，每四分之一秒更新 */
+function glassBox(now){if(!glDirty&&now-glAt<250)return;glDirty=false;glAt=now;const a=U.uGlA.value.set(1e9,1e9,1e9),b=U.uGlB.value.set(-1e9,-1e9,-1e9),px=camera.position.x/B,pz=camera.position.z/B;if(cfg.rtGlass){/* 由近到遠合併；範圍太大時每個像素都要多走很多格，所以長寬限制在 40 格內 */const L=[];for(const g of glCells.values()){const d=Math.max(g.a[0]-px,px-g.b[0],g.a[2]-pz,pz-g.b[2],0);if(d<56)L.push([d,g]);}if(L.length>1)L.sort((p,q)=>p[0]-q[0]);
+ for(const [,g] of L){const x0=Math.min(a.x,g.a[0]),x1=Math.max(b.x,g.b[0]),z0=Math.min(a.z,g.a[2]),z1=Math.max(b.z,g.b[2]);if(x1-x0>40||z1-z0>40)continue;a.set(x0,Math.min(a.y,g.a[1]),z0);b.set(x1,Math.max(b.y,g.b[1]),z1);}}if(b.x<a.x){a.set(1,1,1);b.set(0,0,0);}}
+function glSet(x,y,z,t){const k=chunkKey(Math.floor(x/CS),Math.floor(z/CS));let g=glCells.get(k);const i=(y<<8)|((z&15)<<4)|(x&15),c=glCode(t);if(!c){if(g?.m.delete(i)){if(!g.m.size)glCells.delete(k);glDirty=true;}return;}if(!g)glCells.set(k,g={m:new Map(),a:[1e9,1e9,1e9],b:[-1e9,-1e9,-1e9]});g.m.set(i,c);const w=[x,y+MIN_Y,z];for(let j=0;j<3;j++){g.a[j]=Math.min(g.a[j],w[j]);g.b[j]=Math.max(g.b[j],w[j]+1);}glDirty=true;}
+function voxelWriteChunk(c){glCells.delete(chunkKey(c.cx,c.cz));const g=c.blocks,x0=c.cx*CS,z0=c.cz*CS;for(let z=0;z<CS;z++)for(let x=0;x<CS;x++){const o=((z0+z-g.z0)*GW+(x0+x-g.x0))*WORLD_H,m=mi(x0+x,0,z0+z);for(let y=0;y<VH;y++){const t=g.d[o+y];voxMirror[m+y]=voxSolid(t)?VOX_CODE[t]:0;if(t>255&&t<271)glSet(x0+x,y,z0+z,t);}}lavaVoxels(c.cx,c.cz);markVox(c.cx,c.cz,true,true);}
+function voxelClearChunk(cx,cz){if(glCells.delete(chunkKey(cx,cz)))glDirty=true;for(let z=0;z<CS;z++)for(let x=0;x<CS;x++){const m=mi(cx*CS+x,0,cz*CS+z);voxMirror.fill(0,m,m+VH);}markVox(cx,cz,true,true);}
 /* 玩家改了方塊：下一次上傳不能延後 */let voxEdit=false;
-function voxelWriteBlock(x,y,z,t){voxEdit=true;if(t&&y>U.uTopY.value)U.uTopY.value=y;voxMirror[mi(x,y-MIN_Y,z)]=voxSolid(t)?t:0;const cx=Math.floor(x/CS),cz=Math.floor(z/CS);markVox(cx,cz,false,false);for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++)if((a||b)&&Math.floor((x+a*SDF_MAX)/CS)===cx+a&&Math.floor((z+b*SDF_MAX)/CS)===cz+b)markVox(cx+a,cz+b,false,false);}
+function voxelWriteBlock(x,y,z,t){voxEdit=true;if(t&&y>U.uTopY.value)U.uTopY.value=y;voxMirror[mi(x,y-MIN_Y,z)]=voxSolid(t)?VOX_CODE[t]:0;glSet(x,y-MIN_Y,z,t);const cx=Math.floor(x/CS),cz=Math.floor(z/CS);markVox(cx,cz,false,false);for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++)if((a||b)&&Math.floor((x+a*SDF_MAX)/CS)===cx+a&&Math.floor((z+b*SDF_MAX)/CS)===cz+b)markVox(cx+a,cz+b,false,false);}
 function markVox(cx,cz,around,fresh){for(let b=around?-1:0;b<=(around?1:0);b++)for(let a=around?-1:0;a<=(around?1:0);a++){const x=(cx+a)&15,z=(cz+b)&15,k=x*16+z,f=fresh&&!a&&!b;voxDirty.set(k,f?1:voxDirty.get(k)||(around?0:2));}}
 const DW=CS+2*(SDF_MAX-1);
 const uploadSrc=new THREE.Data3DTexture(voxData,CS,CS,VH),uploadBox=new THREE.Box3(new THREE.Vector3(),new THREE.Vector3(CS-1,CS-1,VH-1)),uploadPos=new THREE.Vector3();
@@ -343,10 +349,11 @@ function voxelDistance(bx,bz){const A=bitA,T=bitB,R=DW*WH;for(let z=0,o=0;z<DW;z
 function voxelPack(cx,cz){voxelDistance(cx*CS-SDF_MAX+1,cz*CS-SDF_MAX+1);const S=CS*CS,V=vox32;
  for(let z=0,q=0;z<CS;z++)for(let x=0;x<CS;x++){let m=mi(cx*CS+x,0,cz*CS+z),o=z*CS+x;for(let w=0;w<WH;w++,q++){const a=cn0[q],b=cn1[q],c=cn2[q],d=cn3[q];if(d===4294967295){for(let y=0;y<32;y++,o+=S)V[o]=134217728;m+=32;continue;}
    for(let y=0;y<32;y++,m++,o+=S){const t=voxMirror[m];V[o]=t?tile32[t]:((a>>>y&1|(b>>>y&1)<<1|(c>>>y&1)<<2|(d>>>y&1)<<3)||1)<<24;}}
-  for(const k of [0,(VH-1)*S]){const g=z*CS+x+k;if(V[g]>>>24)V[g]=16777216;}}}
+  for(const k of [0,(VH-1)*S]){const g=z*CS+x+k;if(V[g]>>>24)V[g]=16777216;}}
+ /* 玻璃格：距離照舊，紅色分量放玻璃編號 */for(const g of glCells.values()){const q=g.a;if((Math.floor(q[0]/CS)&15)!==(cx&15)||(Math.floor(q[2]/CS)&15)!==(cz&15))continue;for(const [i,c] of g.m){const o=(i>>8)*S+(i&255);if(V[o]>>>24)V[o]=(V[o]&0xff000000|c)>>>0;}}}
 /** 體素上傳：玩家造成的變動與新區塊優先；鄰居的距離場更新等串流空檔再做，避免同一區塊重算很多次 */
 function voxelUploadStep(limit=2,ms=1e9){
- voxEdit=false; if(!voxDirty.size)return;if(!tileLut){tileLut=true;for(let i=1;i<256;i++)if(names[i]||T_OPAQUE[i]){sideTile[i]=faceTile(i,[1,0,0]);topTile[i]=faceTile(i,[0,1,0]);voxKind[i]=isFoliage(i)?2:i===BLOCK.LAVA||i===BLOCK.MAGMA||luminousBlocks.has(i)?3:1;tile32[i]=sideTile[i]|topTile[i]<<8|voxKind[i]<<16;}}
+ voxEdit=false; if(!voxDirty.size)return;if(!tileLut){tileLut=true;for(let i=1;i<256;i++)if(names[VOX_ID[i]]||T_OPAQUE[i]){const b=VOX_ID[i];sideTile[i]=faceTile(b,[1,0,0]);topTile[i]=faceTile(b,[0,1,0]);voxKind[i]=isFoliage(b)?2:b===BLOCK.LAVA||b===BLOCK.MAGMA||luminousBlocks.has(b)?3:VTINT[b]??1;tile32[i]=sideTile[i]|topTile[i]<<8|voxKind[i]<<16;}}
  const t0=performance.now();let n=0;for(let pass=0;pass<2;pass++){if(pass&&n&&queue.length)return;for(const [k,flag] of voxDirty){if(!pass&&!flag)continue;if(pass&&queue.length&&frameNo%6)return;const fresh=flag===1||flag===true;voxDirty.delete(k);const cx=k>>4,cz=k&15;voxelPack(cx,cz);
   uploadPos.set(cx*CS,cz*CS,0);/* 直接呼叫 WebGL 上傳：three 內建的版本每次會做 5 次同步查詢 */if(voxTex.image.data){renderer.initTexture(voxTex);voxTex.image.data=null;/* 第一次上傳後記憶體裡這份 64 MB 就用不到了 */}renderer.state.bindTexture(gl.TEXTURE_3D,renderer.properties.get(voxTex).__webglTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texSubImage3D(gl.TEXTURE_3D,0,cx*CS,cz*CS,0,CS,CS,VH,gl.RGBA,gl.UNSIGNED_BYTE,voxData);
   if(flag)rtColumn(cx,cz);if(fresh)irradianceInvalidate(cx,cz);

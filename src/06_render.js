@@ -14,7 +14,7 @@ const rt={shadow:null,sun:mkRT({type:THREE.UnsignedByteType}),giRaw:mkRT(),giH:[
 rt.froxG=mkRT();rt.froxG.setSize(1280,720);for(const r of rt.frox)r.setSize(1280,720);rt.froxI.setSize(1280,720);rt.epi.setSize(512,384);for(const r of rt.lum)r.setSize(1,1);
 rt.epi.texture.wrapS=THREE.RepeatWrapping;
 U.uSkyMap.value=rt.sky.texture;U.uFrox.value=rt.froxI.texture;U.uRefl.value=rt.refl.texture;
-/* 3D 輻照度體積與 VXGI 體積：由 2D 暫存目標逐層 copyTexSubImage3D，避免回饋迴圈 */
+/* 3D 輻照度體積與 VXGI 體積：先畫到 2D 暫存目標，再逐層畫進 3D 貼圖，避免回饋迴圈 */
 const make3D=(w,h,d,mips)=>{const r=new THREE.WebGL3DRenderTarget(w,h,d,{type:HF,depthBuffer:false});r.texture.type=HF;r.texture.format=THREE.RGBAFormat;r.texture.minFilter=mips?THREE.LinearMipmapLinearFilter:NF;r.texture.magFilter=mips?LF:NF;r.texture.generateMipmaps=false;if(mips)r.texture.wrapS=r.texture.wrapT=THREE.RepeatWrapping;renderer.setRenderTarget(r,0);renderer.setRenderTarget(null);return r;};
 /* 光照體積有 256³ 格（128 MB），沒開間接光時只放 1 格的替身 */let irrVol=make3D(1,1,1,false),irrFull=false,vxVol=null;U.uIrr.value=irrVol.texture;
 function irrAlloc(on){if(on===irrFull)return;irrFull=on;irrVol.dispose();irrVol=on?make3D(VN,VN,VH,false):make3D(1,1,1,false);U.uIrr.value=irrVol.texture;}
@@ -160,7 +160,9 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uCur,p,0),zn=texelF
  vec2 e=vq*2.-1.;vec4 pv=vec4(0);float w=0.;float ds=(uNF.y*uNF.x/zn.x-uNF.y)/(uNF.x-uNF.y);vec3 rel=relPos(vq,ds);vec4 q=uPVP*vec4(rel+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;{vec4 mv=texelFetch(gVel,ivec2(vq*uRes),0);if(mv.a>.5)t=vq-mv.xy;}
  if(uOn>.5&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)))){vec2 f=t*uGRes-.5;ivec2 b=ivec2(floor(f));vec2 r=fract(f);vec3 n=octD(zn.yz);for(int i=0;i<4;i++){ivec2 o=ivec2(i&1,i>>1),k=clamp(b+o,ivec2(0),ivec2(uGRes)-1);vec4 z=texelFetch(uPZN,k,0);float g=(o.x==1?r.x:1.-r.x)*(o.y==1?r.y:1.-r.y);if(abs(z.x-q.w)<.04*q.w+.12&&dot(octD(z.yz),n)>.85||zn.w==3.){pv+=texelFetch(uHist,k,0)*g;w+=g;}}}
  /* alpha 前段存歷史長度（整數）與 AO（小數） */
- float len=0.,ao=c.a;vec3 col=c.rgb;if(w>.02){pv/=w;len=min(floor(pv.a),uMaxH-1.);float k=1./(len+1.);col=mix(pv.rgb,c.rgb,k);ao=mix(sat(fract(pv.a)/.99),c.a,max(k,.06));}else len=0.;
+ float len=0.,ao=c.a;vec3 col=c.rgb;if(w>.02){pv/=w;len=min(floor(pv.a),uMaxH-1.);
+  /* 光線真的變了（火把移走、爆炸結束）就縮短歷史，否則舊的光會拖在畫面上；門檻隨雜訊大小調整，不會因雜訊誤判 */
+  {float m=0.,q2=0.,n=0.;ivec2 mx=ivec2(uGRes)-1;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){float l=luma(texelFetch(uCur,clamp(p+ivec2(x,y)*2,ivec2(0),mx),0).rgb);m+=l;q2+=l*l;n+=1.;}m/=n;float sd=sqrt(max(q2/n-m*m,0.)),h=luma(pv.rgb),d=abs(h-m)/(sd*1.2+.12*max(h,m)+.0015);if(uMaxH<200.)len=min(len,mix(uMaxH,3.,smoothstep(1.3,3.,d)));if(badV(pv)){pv=c;len=0.;}}float k=1./(len+1.);col=mix(pv.rgb,c.rgb,k);ao=mix(sat(fract(pv.a)/.99),c.a,max(k,.06));}else len=0.;
  gl_FragColor=vec4(col,len+1.+sat(ao)*.99);}`,{uCur:u(null),uHist:u(null),uZN:u(null),uPZN:u(null),uMaxH:u(32),uOn:u(0),uGRes:u(V2()),gVel});
 const atrousPass=pass(COMMON+`uniform sampler2D uCur,uZN;uniform float uStep,uFirst,uPT;
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uCur,p,0),zn=texelFetch(uZN,p,0);if(zn.x>9e4){gl_FragColor=c;return;}float len=floor(c.a),ao=fract(c.a)/.99;vec3 n=octD(zn.yz);float cw=1.;float st=uStep;if(len>48.)st*=.5;if(uPT>.5&&len>160.){gl_FragColor=c;return;}
@@ -169,7 +171,8 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uCur,p,0),zn=texelF
  gl_FragColor=vec4(s/cw,len+sat(a/cw)*.99);}`,{uCur:u(null),uZN:u(null),uStep:u(1),uFirst:u(0),uPT:u(0)});
 
 /* ───── 延遲光照 ───── */
-const lightPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+TRACE_LIB+BRDF+CAUSTIC+`
+/* 每種玻璃的顏色（已轉線性）與花紋編號，給陽光射線用 */for(const [id,,,col,st] of GLASSES){const f=v=>Math.pow((v&255)/255,2.2)*.94,c=st===2||st===6||st===7?.5:1;U.uGlT.value[id-255].set(1+(f(col>>16)-1)*c,1+(f(col>>8)-1)*c,1+(f(col)-1)*c,st);if(st>7)U.uGlT.value[id-255].set(.03,.03,.03,st);}
+const lightPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+TRACE_LIB+RAY_LIB+GLASS_LIB+BRDF+CAUSTIC+`
 uniform sampler2D uSun,uGi,uZN;uniform vec2 uGRes;uniform float uAoS,uGiK,uBleed;layout(location=1) out vec4 oX;uniform vec3 uUnder;uniform float uCave;
 vec4 giUp(Surf s,vec2 uv){vec2 f=uv*uGRes-.5;ivec2 b=ivec2(floor(f));vec2 r=fract(f);float z=linZ(s.d);vec4 a=vec4(0);float w=0.;for(int i=0;i<4;i++){ivec2 o=ivec2(i&1,i>>1),k=clamp(b+o,ivec2(0),ivec2(uGRes)-1);vec4 q=texelFetch(uZN,k,0);float g=((o.x==1?r.x:1.-r.x)*(o.y==1?r.y:1.-r.y)+.001)*(exp(-abs(q.x-z)/(.03*z+.05))*pow(max(dot(octD(q.yz),s.gn),0.),8.)+1e-4);vec4 v=texelFetch(uGi,k,0);v.a=fract(v.a)/.99;a+=v*g;w+=g;}return a/w;}
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);oX=vec4(0);if(s.cov<.002){gl_FragColor=vec4(0);return;}
@@ -179,30 +182,52 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);oX=vec4(0);if(s.c
 #endif
  vec4 g=giUp(s,vq);vec3 V=normalize(-s.rel),L=uSunDir;float nl=dot(s.n,L);vec3 f0=mix(vec3(.04),s.alb,s.metal),dif=s.alb*(1.-s.metal);float sun=sv.r*sv.g*s.micro;
  if(s.kind==0&&dot(s.gn,L)>0.&&nl>0.)sun*=smoothstep(0.,.12,dot(s.gn,L)*.8+nl*.4);
- vec3 E=uSunE;float below=uSea-s.w.y;if(below>0.&&sun>0.){vec2 q=s.w.xz+L.xz*below/max(L.y,.2);E*=exp(-vec3(.050,.018,.0135)*below/max(L.y,.35)*.7)*(.60+caustics(q)*1.55*exp(-below*.016))*(1.+clamp(-ripAt(vec3(q.x,uRipY,q.y)).w*9.,-.6,2.2));}
+ vec3 E=uSunE;float below=uSea-s.w.y;if(below>0.&&sun>0.){vec2 q=s.w.xz+L.xz*below/max(L.y,.2);E*=exp(-vec3(.050,.018,.0135)*below/max(L.y,.35)*.7);
+#if RT_CAUS==1
+  E*=mix(1.,cauRay(s.w.xz,L,below+5.,false,q),.88*exp(-below*.012));
+#else
+  E*=(.60+caustics(q)*1.55*exp(-below*.016))*(1.+clamp(-ripAt(vec3(q.x,uRipY,q.y)).w*9.,-.6,2.2));
+#endif
+ }
+ if(sun>0.||s.kind==1||s.kind==2){vec3 hp,hn;int hs;vec3 k=sunGlass(s.w+s.gn*.02,hp,hn,hs);if(hs>0){int st=int(uGlT[hs].a+.5);if(st==3||st==4||st==7){/* 馬賽克、彩繪與玻璃磚：把花紋投影到受光面 */GP g=glassPat(st,uGlT[hs].rgb,hp*BS,hn,L);k=k/max(uGlT[hs].rgb,vec3(.02))*mix(g.tr,g.op,g.fr);}E*=k;}}
  vec3 c=dif*E*max(nl,0.)*sun;
  if(s.kind==1){float bk=max(dot(-s.n,L),0.)*.55+pow(sat(dot(-V,L)),6.)*1.5+.10;c+=dif*mix(vec3(1),vec3(1.2,1.25,.55),.8)*E*bk*sun*.85;}
  else if(s.kind==2){c+=dif*E*sat((nl+.45)/1.45)*(1.-max(nl,0.))*sv.g*sv.r*.45*vec3(.75,.9,1.1);if(s.alb.r>.6){vec3 cell=floor(s.w*9.);vec3 h=vec3(hash13(cell),hash13(cell+7.),hash13(cell+13.))*2.-1.;c+=E*sun*pow(sat(dot(normalize(s.n+h*.7),normalize(V+L))),260.)*9.*smoothstep(60.,10.,length(s.rel));}}
+#if RT_SSS==1
+ /* 次表面散射：背光面與影子裡的樹葉、雪、冰，依實際厚度讓陽光透出來 */
+ if((s.kind==1||s.kind==2)&&sun<.5&&luma(E)>.001&&below<=0.){/* 遠處一個像素涵蓋很多葉片，改用平均透光量，才不會隨鏡頭移動閃爍 */float fd=smoothstep(28.,90.,length(s.rel)),k=fd<1.?sssRay(s.w,s.kind==1?normalize(s.gn+vec3(0,.6,0)):s.gn,L,s.kind):0.;k=mix(k,s.kind==1&&voxAt(ivec3(floor((s.w-s.gn*.4)/BS))).a>.5/255.?0.:.22,fd);if(k>.03){vec3 tint=s.kind==1?mix(vec3(1.),vec3(1.15,1.2,.6),k):mix(vec3(.45,.72,1.),vec3(1.),k);c+=dif*tint*E*k*sv.g*(1.-smoothstep(0.,.5,sun))*(.36+pow(sat(dot(-V,L)),3.)*1.1*(1.-fd*.6));}}
+#endif
+#if RT_CAUS==1
+ /* 水面反射的光紋：照在水邊的牆面、橋底與屋簷 */
+ if(below<0.&&below>-34.&&L.y>.05&&luma(uSunE)>.02&&s.kind!=3){vec3 D=vec3(-L.x,L.y,-L.z);float kd=dot(s.n,-D),h=-below;if(kd>.02&&dot(s.gn,-D)>0.){vec2 q;float j=cauRay(s.w.xz,L,h,true,q);vec3 a=vec3(q.x,uSea+.05,q.y),o=s.w/BS+s.gn*.01,e=a/BS-o;float le=length(e);
+  if(voxAt(ivec3(floor(vec3(a.x,uSea-1.5,a.z)/BS))).a>.5/255.&&!occluded(o,e/le,le-.02,40)&&!occluded(a/BS,L,60.,40)){float F=.02+.98*pow(1.-L.y,5.);c+=dif*uSunE*cloudShadow(a)*kd*max(j-.30,0.)*(F*1.6+.055)*exp(-h*.045);}}}
+#endif
  if(nl>0.)c+=min(specBRDF(s.n,V,L,f0,s.rough)*nl*E*sun,vec3(24.));
  /* 手持物補光：天空與地面散射（隨日照與陰影變化），避免背光時全黑 */
- if(s.kind==3){vec3 K=E*(.10+.16*sv.r*sv.g)+vec3(.02);vec3 H=normalize(V+vec3(0,.7,0));float w=.45+.55*sat(dot(s.n,H));c+=(dif+f0*(.35+.65*s.rough)*s.metal)*K*w*1.25;}
+ if(s.kind==3){vec3 K=E*(.10+.16*sv.r*sv.g)+vec3(.02)+g.rgb*s.metal*.45;/* 金屬沒有漫射，周圍的環境光也要反映上去才不會一片黑 */vec3 H=normalize(V+vec3(0,.7,0));float w=.45+.55*sat(dot(s.n,H));c+=(dif+f0*(.35+.65*s.rough)*s.metal)*K*w*1.25;}
  /* 區域光源；啟用時對體素做光追陰影 */
  for(int i=0;i<uLCount;i++){vec3 d=uLPos[i].xyz-s.w;float R=uLPos[i].w,l2=dot(d,d);if(l2>R*R)continue;float l=sqrt(l2);d/=l;float k=dot(s.n,d);if(s.kind==1)k=max(k,.25+.3*abs(k));if(k<=0.)continue;float at=pow(sat(1.-pow(l/R,4.)),2.)/(l2+1.);if(at*luma(uLCol[i].rgb)<.0025)continue;
+/* 遮蔽一定要算，否則光會穿過岩石；關閉柔和陰影時只是改成不抖動的銳利陰影。28 步足夠走完 14 格的光源半徑 */
+  if(s.kind!=3){if(dot(s.gn,d)<=0.&&s.kind==0)continue;vec3 o=s.w/BS+s.gn*.01;
 #if LOCAL_SHADOW==1
-  if(s.kind!=3){vec3 o=s.w/BS+s.gn*.01;float j=ign(gl_FragCoord.xy,i),j2=ign(gl_FragCoord.yx+9.,i+3);vec3 tg=uLPos[i].xyz+(vec3(j,j2,fract(j*7.3))-.5)*uLCol[i].a;vec3 e=tg/BS-o;float le=length(e);if(occluded(o,e/le,max(0.,le-.72),20))continue;}
+   float j=ign(gl_FragCoord.xy,i),j2=ign(gl_FragCoord.yx+9.,i+3);vec3 tg=uLPos[i].xyz+(vec3(j,j2,fract(j*7.3))-.5)*uLCol[i].a;
+#else
+   vec3 tg=uLPos[i].xyz;
 #endif
+   vec3 e=tg/BS-o;float le=length(e);if(occluded(o,e/le,max(0.,le-.72),28))continue;}
+  /* 手持物的深度經過壓縮，改由眼睛的位置判斷光源有沒有被牆擋住 */else if(l>3.){vec3 e=(uLPos[i].xyz-uEye)/BS;float le=length(e);if(le>1.&&occluded(uEye/BS,e/le,max(0.,le-.72),28))continue;}
   c+=(dif*k+min(specBRDF(s.n,V,d,f0,s.rough)*k,vec3(4.)))*uLCol[i].rgb*at;}
 #if 1
- {vec3 d;float l;vec3 e=spotI(s.w,d,l);float k=dot(s.n,d);if(s.kind!=3&&k>0.&&e.r>.0004){bool oc=dot(s.gn,d)<=0.||occluded(s.w/BS+s.gn*.012,d,max(0.,l/BS-.2),40);if(!oc)c+=(dif*k+min(specBRDF(s.n,V,d,f0,s.rough)*k,vec3(4.)))*e;}}
+ {vec3 d;float l;vec3 e=spotI(s.w,d,l);float k=dot(s.n,d);if(s.kind!=3&&k>0.&&e.r>.0004){bool oc=dot(s.gn,d)<=0.||occluded(s.w/BS+s.gn*.012,d,max(0.,l/BS-.2),SPOT_N);if(!oc)c+=(dif*k+min(specBRDF(s.n,V,d,f0,s.rough)*k,vec3(4.)))*e;}}
 #endif
  float ao=mix(1.,g.a,uAoS);vec3 aoc=max(vec3(ao),((ao*(2.0404*s.alb-.3324)+(-4.7951*s.alb+.6417))*ao+(2.7552*s.alb+.6903))*ao);if(uAoS<.01)aoc=vec3(1);
  vec3 gi=mix(vec3(luma(g.rgb)),g.rgb,uBleed*.72)*uGiK*mix(.45,1.,s.cav);if(s.kind==1)gi=mix(vec3(luma(gi)),gi,.45)*1.25;/* 樹葉半透明，反彈色淡一些，櫻花才不會被草地染綠 */
  /* 間接光的方向性：陰影裡也看得出法線起伏 */
  if(s.kind!=1){vec3 D=normalize(vec3(uSunDir.x*.7+.25,1.,uSunDir.z*.7+.2));vec3 Dn=normalize(D+s.gn*.4);float a=dot(s.n,Dn),b=dot(s.gn,Dn);gi*=clamp((a*.5+.62)/(b*.5+.62)*mix(1.,.55+.45*sat(dot(s.n,s.gn)),.6),.35,1.7);}
  gi+=uUnder*(.72+.28*s.n.y)*mix(.6,1.,s.cav);if(below>0.&&uCave<.5)gi*=exp(-vec3(.08,.02,.016)*below);
- c+=dif*gi*aoc;gl_FragColor=vec4(c+s.emi/max(s.cov,.001),s.cov);
+ c+=dif*gi*aoc;vec4 o=vec4(c+s.emi/max(s.cov,.001),s.cov);if(badV(o))o=vec4(0,0,0,s.cov);/* 無效數值會被後面的累積與光暈放大成黑塊或白塊，在這裡就擋掉 */gl_FragColor=o;
  /* 供反射、SSSS 使用：遮蔽後的環境亮度與遮罩 */
- oX=vec4(gi*ao*s.cav,s.kind==2||s.kind==1&&s.alb.r>.5?1.:0.);}`,{...G,uSun:u(rt.sun.texture),uGi:u(null),uZN:u(null),uGRes:u(V2()),uAoS:u(1)},{LOCAL_SHADOW:1,SUN_BLUR:1});
+ oX=vec4(gi*ao*s.cav,s.kind==2||s.kind==1&&s.alb.r>.5?1.:0.);}`,{...G,uSun:u(rt.sun.texture),uGi:u(null),uZN:u(null),uGRes:u(V2()),uAoS:u(1)},{LOCAL_SHADOW:1,SUN_BLUR:1,RT_CAUS:0,RT_SSS:0});
 const litMRT=[0,1].map(()=>{const m=new THREE.WebGLMultipleRenderTargets(1,1,2,{type:HF,depthBuffer:false,minFilter:LF,magFilter:LF});return m;});
 /* 可分離螢幕空間次表面散射（SSSS） */
 const sssPass=pass(COMMON+GBUF+`uniform sampler2D uCur,uAux;uniform vec2 uDir;void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uCur,p,0);if(texelFetch(uAux,p,0).a<.5){gl_FragColor=c;return;}float z=linZ(texelFetch(gDep,p,0).r);vec3 a=max(pow(texelFetch(gAlb,p,0).rgb,vec3(2.)),vec3(.03));vec2 st=uDir*uProj[1][1]*.34/max(z,.5)*vec2(uRes.y/uRes.x,1.);vec3 s=vec3(0),w=vec3(0);for(int i=-6;i<=6;i++){float x=float(i)/6.;vec2 q=vq+st*x;vec4 d=textureLod(uCur,q,0.);float m=textureLod(uAux,q,0.).a;float dz=abs(linZ(textureLod(gDep,q,0.).r)-z);vec3 k=exp(-x*x*vec3(2.6,4.,6.5))*m*exp(-dz*3.);vec3 al=max(pow(textureLod(gAlb,q,0.).rgb,vec3(2.)),vec3(.03));s+=min(d.rgb/al,vec3(20.))*k;w+=k;}gl_FragColor=vec4(mix(c.rgb,s/max(w,vec3(1e-3))*a,.75),c.a);}`,{...G,uCur:u(null),uAux:u(null),uDir:u(V2(1,0))});
@@ -246,35 +271,40 @@ vec3 waterIn(vec3 p,vec3 rd,out float dn){float dep=uSubY-p.y;if(dep<0.){dn=1e-5
  float k=caustics(q*.30+3.)*.75+caustics(q*.62)*.45,far=length(p-uEye),mu=dot(rd,L);float sh=shadowHard(p)*cloudShadow(p);float sf=exp(-dep*.020);
  vec3 L0=uSunE*sh*exp(-WATER_ABS*dep/L.y)*(.15+uTyn*3.0*k*sf)*(hgPhase(mu,.55)*2.6+.17);vec4 ir=(p.y/BS<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(p/BS))):vec4(0);vec3 amb=(ir.a>.5?ir.rgb:sampleSky(vec3(0,1,0),6.)*exp(-WATER_ABS*dep*1.4))*vec3(.30,.85,1.)*.62;
  return (L0*vec3(.42,.92,1.)+amb)*exp(-WATER_ABS*far)*dn;}
-vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p)*mix(.30,1.,smoothstep(12.,150.,distance(p,uEye)));/* 近處保持清澈 */float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=shadowHard(p)*cloudShadow(p),ae=0.;
+vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p)*mix(.30,1.,smoothstep(12.,150.,distance(p,uEye)));/* 近處保持清澈 */float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=0.,ae=0.;
+#if VOL_RT==1
+ /* 光追體積光：近處每個霧點直接往太陽射一條光線，邊緣比陰影圖準確；遠處仍用陰影圖 */
+ if(distance(p,uEye)<150.)s=occluded(p/BS,uSunDir,70.,44)?0.:1.;else
+#endif
+ s=shadowHard(p);s*=cloudShadow(p);
  if(s>.01&&uTyn>.01){/* 旁邊是影子的地方光束最明顯；整片空曠處少加，畫面才不會泛白 */vec3 a=normalize(cross(uSunDir,vec3(.31,.0,.95))),e=(((uFrame>>1)&1)==0?a:cross(uSunDir,a))*5.;/* 兩個方向輪流取樣，由時間累積合併 */float o=1.-.5*(shadowHard(p+e)+shadowHard(p-e));vec3 q=p*.045+vec3(uTime*.02,uTime*.008,0);
   ae=uTyn*(.00006+.0066*smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o)))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
- vec3 L=uSunE*s*(dn*(mix(f,bk,.42)*4.2+.055)+ae*(min(mix(f,bk,.40)*3.4,2.2)+.30));
+ vec3 L=uSunE*s*(dn*(mix(f,bk,.42)*4.2+.055)+ae*(min(mix(f,bk,.40)*3.4,2.2)+.30));if(s>.01)L*=sunGlass(p);
  vec3 q=p/BS;vec4 ir=(q.y<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(q))):vec4(0);vec3 amb=ir.a>.5?ir.rgb:sampleSky(vec3(rd.x,.35,rd.z),5.)*step(0.,q.y-1.);L+=(amb*.50+uFlash)*dn;return L*mix(vec3(1),vec3(1.25,.82,.46),uDust);}
 
 /* 丁達爾效應：每盞燈的光在霧滴間前向散射，被方塊擋住的方向形成暗影光束 */
-vec3 volLocal(vec3 p,vec3 rd){vec3 L=vec3(0);if(uTyn<.01)return L;for(int i=0;i<min(uLCount,16);i++){vec3 d=uLPos[i].xyz-p;float R=uLPos[i].w,l2=dot(d,d);if(l2>R*R)continue;float l=sqrt(l2);d/=l;vec3 e=uLCol[i].rgb*pow(sat(1.-l2/(R*R)),2.)/(l2+3.)*(mix(hgPhase(dot(rd,d),.72),hgPhase(dot(rd,d),-.15),.45)*5.)*.30;if(e.r+e.g+e.b<.004)continue;if(uVolSh>.5&&i<8&&occluded(p/BS,d,max(0.,l/BS-.8),16))continue;L+=e;}
- vec3 d;float l;vec3 s=spotI(p,d,l);if(s.r>.0005&&!occluded(p/BS,d,max(0.,l/BS-.2),40))L+=s*(mix(hgPhase(dot(rd,d),.70),hgPhase(dot(rd,d),-.2),.5)*6.+.12)*.42;return L*uTyn;}
+vec3 volLocal(vec3 p,vec3 rd){vec3 L=vec3(0);if(uTyn<.01)return L;for(int i=0;i<min(uLCount,16);i++){vec3 d=uLPos[i].xyz-p;float R=uLPos[i].w,l2=dot(d,d);if(l2>R*R)continue;float l=sqrt(l2);d/=l;vec3 e=uLCol[i].rgb*pow(sat(1.-l2/(R*R)),2.)/(l2+3.)*(mix(hgPhase(dot(rd,d),.72),hgPhase(dot(rd,d),-.15),.45)*5.)*.30;if(e.r+e.g+e.b<.004)continue;if(occluded(p/BS,d,max(0.,l/BS-.8),uVolSh>.5?28:14))continue;L+=e;}
+ vec3 d;float l;vec3 s=spotI(p,d,l);if(s.r>.0005&&!occluded(p/BS,d,max(0.,l/BS-.2),SPOT_N))L+=s*(mix(hgPhase(dot(rd,d),.70),hgPhase(dot(rd,d),-.2),.5)*6.+.12)*.42;return L*uTyn;}
 `;
-const froxPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+CAUSTIC+VOL_COMMON+`uniform sampler2D uHist,gDep;uniform float uOn;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;
+const froxPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+`uniform sampler2D uHist,gDep;uniform float uOn;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;
 vec4 hs(vec2 uv,float z){float a=clamp(floor(z),0.,63.),b=min(a+1.,63.),f=sat(z-a);uv=clamp(uv,.5/FD.xy,1.-.5/FD.xy);return mix(textureLod(uHist,(vec2(mod(a,8.),floor(a/8.))+uv)/8.,0.),textureLod(uHist,(vec2(mod(b,8.),floor(b/8.))+uv)/8.,0.),f);}
 void main(){vec2 g=gl_FragCoord.xy;vec2 tl=floor(g/FD.xy);float k=tl.y*8.+tl.x;vec2 uv=fract(g/FD.xy);float j=ign(floor(g-tl*FD.xy),3);vec2 ju=vec2(ign(floor(g-tl*FD.xy)+13.,5),ign(floor(g-tl*FD.xy)+37.,9))-.5;float zc=(k+.5)/64.;vec3 rc=normalize(relPos(uv,.9))*zc*zc*FZ;vec4 q=uPVP*vec4(rc+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;bool hv=uOn>.5&&q.w>0.&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)));vec4 hc=hv?hs(t,sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.-.5):vec4(0);/* 奇偶層輪流計算 */if(hv&&((int(k)+uFrame)&1)==1){gl_FragColor=hc;return;}
  /* 整格都被地形擋住：看不到，沿用上一次的值 */if(hv&&k>2.){float m=0.,fz=(k-2.)/64.;fz*=fz*FZ;for(int i=0;i<5;i++){float e=texelFetch(gDep,clamp(ivec2((uv+(i<4?vec2(float(i&1),float(i>>1))*1.6-.8:vec2(0))/FD.xy)*uRes),ivec2(0),ivec2(uRes)-1),0).r;m=max(m,e>=1.?1e5:linZ(e));}vec3 q0=relPos(uv,.9);if(fz>m*length(q0)/linZ(.9)*1.06+1.5){gl_FragColor=hc;return;}}
- float z=(k+j)/64.;float d=z*z*FZ;vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);if(hv)c=mix(hc,c,.18);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep});
+ float z=(k+j)/64.;float d=z*z*FZ;vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);if(hv)c=mix(hc,c,.18);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep},{VOL_RT:0});
 const froxInt=pass(COMMON+`uniform sampler2D uCur,uGrp;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;void main(){vec2 g=gl_FragCoord.xy,tl=floor(g/FD.xy);int k=int(tl.y*8.+tl.x);vec2 l=g-tl*FD.xy;vec3 S=vec3(0);float T=1.;
 #if STAGE==1
  for(int g8=0;g8<(k>>3);g8++){vec4 c=texelFetch(uGrp,ivec2(l+vec2(7,g8)*FD.xy),0);S+=T*c.rgb;T*=c.a;}vec4 c=texelFetch(uGrp,ivec2(g),0);gl_FragColor=vec4(S+T*c.rgb,T*c.a);return;
 #endif
  for(int i=(k>>3)*8;i<=k;i++){vec4 c=texelFetch(uCur,ivec2(l+vec2(i&7,i>>3)*FD.xy),0);float a=float(i)/64.,b=float(i+1)/64.;float ds=(b*b-a*a)*FZ;float e=exp(-c.a*ds);S+=T*c.rgb*(1.-e)/max(c.a,1e-6);T*=e;}gl_FragColor=vec4(S,T);}`,{uCur:u(null)},{STAGE:0}),froxInt2=pass(froxInt.fragmentShader.replace('varying vec2 vq;\n',''),{uGrp:u(rt.froxG.texture)},{STAGE:1});
 const MARCH=`vec4 march(vec3 rd,float len,float jit){float n=float(VOL_STEPS);vec3 S=vec3(0);float T=1.,pt=0.;for(int i=0;i<VOL_STEPS;i++){float a=(float(i)+1.)/n;float nt=len*a*sqrt(a),ds=nt-pt,t=pt+ds*jit;pt=nt;vec3 p=uEye+rd*t;float dn;vec3 L=volIn(p,rd,dn);if(i%2==0)L+=volLocal(p,rd)*2.*dn;float e=exp(-dn*ds);S+=T*L*(1.-e)/max(dn,1e-6);T*=e;}return vec4(S,T);}`;
-const volPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep,uEpi;uniform vec2 uEpC;
+const volPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep,uEpi;uniform vec2 uEpC;
 void main(){float d=textureLod(gDep,vq,0.).r;vec3 rel=relPos(vq,min(d,.99995));float len=min(length(rel),420.);vec3 rd=normalize(rel);
 #if EPI==1
  /* 極線取樣：沿太陽極線的 (角度,半徑) 表查詢；深度不符則退回逐像素步進 */
  vec2 e=(vq-uEpC)*vec2(uRes.x/uRes.y,1.);float r=length(e);vec2 q=vec2(atan(e.y,e.x)*.15915494+.5,sqrt(r/3.));vec4 a=texture(uEpi,q);if(r<3.){float ln=a.a;if(abs(ln-len)<len*.12+3.||(ln>400.&&len>400.)){float tau=fogTau(uEye,rd,len);gl_FragColor=vec4(a.rgb,exp(-tau));return;}}
 #endif
- gl_FragColor=march(rd,len,ign(gl_FragCoord.xy,3));}`,{gDep:G.gDep,uEpi:u(rt.epi.texture),uEpC:u(V2(.5,.5))},{VOL_STEPS:32,EPI:0});
-const epiPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep;uniform vec2 uEpC;void main(){float a=(vq.x-.5)*6.2831853,r=vq.y*vq.y*3.;vec2 uv=uEpC+vec2(cos(a),sin(a))*r/vec2(uRes.x/uRes.y,1.);if(any(lessThan(uv,vec2(-.02)))||any(greaterThan(uv,vec2(1.02)))){gl_FragColor=vec4(0,0,0,-1e4);return;}float d=textureLod(gDep,sat(uv),0.).r;vec3 rel=relPos(uv,min(d,.99995));float len=min(length(rel),420.);vec4 m=march(normalize(rel),len,.5);gl_FragColor=vec4(m.rgb,len);}`,{gDep:G.gDep,uEpC:volPass.uniforms.uEpC},{VOL_STEPS:32});
+ gl_FragColor=march(rd,len,ign(gl_FragCoord.xy,3));}`,{gDep:G.gDep,uEpi:u(rt.epi.texture),uEpC:u(V2(.5,.5))},{VOL_STEPS:32,EPI:0,VOL_RT:0});
+const epiPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep;uniform vec2 uEpC;void main(){float a=(vq.x-.5)*6.2831853,r=vq.y*vq.y*3.;vec2 uv=uEpC+vec2(cos(a),sin(a))*r/vec2(uRes.x/uRes.y,1.);if(any(lessThan(uv,vec2(-.02)))||any(greaterThan(uv,vec2(1.02)))){gl_FragColor=vec4(0,0,0,-1e4);return;}float d=textureLod(gDep,sat(uv),0.).r;vec3 rel=relPos(uv,min(d,.99995));float len=min(length(rel),420.);vec4 m=march(normalize(rel),len,.5);gl_FragColor=vec4(m.rgb,len);}`,{gDep:G.gDep,uEpC:volPass.uniforms.uEpC},{VOL_STEPS:32,VOL_RT:0});
 const volBlur=pass(COMMON+`uniform sampler2D uCur,gDep;uniform vec2 uD;void main(){vec4 s=vec4(0);float w=0.;float z=linZ(textureLod(gDep,vq,0.).r);for(int i=-3;i<=3;i++){vec2 q=vq+uD*float(i);float k=exp(-float(i*i)*.16)*exp(-abs(linZ(textureLod(gDep,q,0.).r)-z)/(z*.06+.4));s+=textureLod(uCur,q,0.)*k;w+=k;}gl_FragColor=s/w;}`,{uCur:u(null),gDep:G.gDep,uD:u(V2())});
 
 /* ───── 不透明合成：鏡面 IBL、天空、雲、星月、霧 ───── */
@@ -311,7 +341,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
   vec4 ff=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);
   if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}
  if(uFogMode>.5){vec4 f=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);sky=sky*mix(1.,f.a,.8)+f.rgb*.8;}
- gl_FragColor=vec4(max(mix(sky,c,geo?s.cov:0.),vec3(0)),1.);}`.replace(/VIEWD/g,'uViewD').replace('uniform sampler2D uLit','uniform float uViewD,uFarOn;uniform sampler2D uLit'),{...G,uLit:u(null),uAux:u(null),uRef:u(null),uCld:u(null),uVol:u(rt.vol.texture),uRefOn:u(1),uVolOn:u(0),uCldOn:u(0),uViewD:u(224),uFarOn:u(0),uCld2:u(0)});
+ vec4 o=vec4(max(mix(sky,c,geo?s.cov:0.),vec3(0)),1.);if(badV(o))o=vec4(0,0,0,1);gl_FragColor=o;}`.replace(/VIEWD/g,'uViewD').replace('uniform sampler2D uLit','uniform float uViewD,uFarOn;uniform sampler2D uLit'),{...G,uLit:u(null),uAux:u(null),uRef:u(null),uCld:u(null),uVol:u(rt.vol.texture),uRefOn:u(1),uVolOn:u(0),uCldOn:u(0),uViewD:u(224),uFarOn:u(0),uCld2:u(0)});
 const copyPass=pass(`uniform sampler2D uCur;void main(){gl_FragColor=texture2D(uCur,vq);}`,{uCur:u(null)});
 
 /* ───── 流體：淺水方程（交錯網格，隨玩家移動；方塊是反射邊界） ───── */

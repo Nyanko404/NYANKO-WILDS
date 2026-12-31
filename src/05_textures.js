@@ -1,6 +1,6 @@
 /* ───── GPU 程序化 PBR 材質烘焙 ─────
    每個圖磚：家族、主色、次色、參數。高度→法線/凹蝕、粗糙度、金屬度、自發光都由著色器產生。 */
-const FAM={soil:0,grass:1,edge:2,rock:3,cobble:4,brick:5,plank:6,bark:7,rings:8,leaf:9,sand:10,metal:11,gem:12,wool:13,glass:14,roof:15,books:16,ore:17,glow:18,torch:19,flame:20,cactus:21,plant:22,crate:23,lava:24,ice:25,smooth:26,snow:27,cap:28,ember:29,tnt:30,wsteel:40,wblade:41,wdamas:42,wpoly:43,wwood:44,wleath:45,wknurl:46,wpaint:47,wlens:48,wcloth:49,wclay:50,...NEW_FAM};
+const FAM={soil:0,grass:1,edge:2,rock:3,cobble:4,brick:5,plank:6,bark:7,rings:8,leaf:9,sand:10,metal:11,gem:12,wool:13,glass:14,roof:15,books:16,ore:17,glow:18,torch:19,flame:20,cactus:21,plant:22,crate:23,lava:24,ice:25,smooth:26,snow:27,cap:28,ember:29,tnt:30,wsteel:40,wblade:41,wdamas:42,wpoly:43,wwood:44,wleath:45,wknurl:46,wpaint:47,wlens:48,wcloth:49,wclay:50,...NEW_FAM,...TILE_FAM};
 const WM={STEEL:99,BLADE:100,DAMAS:101,POLY:102,WOOD:103,LEATHER:104,BRASS:105,KNURL:106,PAINT:107,LENS:108,CLOTH:109,CLAY:110,GOLD:111,SILVER:112};
 const MATDEF={99:['wsteel',0x474a51,0,1,.36,1],100:['wblade',0xe2e6ea,0,1,.17,1],101:['wdamas',0xd9dde2,0x5b6068,1,.2,1],102:['wpoly',0x34363a,0,1,.62],103:['wwood',0x9a5c30,0x4a2812,1,.34],104:['wleath',0x6b4226,0x24140b,1,.62],105:['wblade',0xe0b45c,0,1,.22,1],106:['wknurl',0x2b2c2f,0,1,.58],107:['wpaint',0xd8d8d4,0,1,.5],108:['wlens',0x1a1030,0x0c2a3a,1,.03],109:['wcloth',0x55584f,0x2a2c28,1,.95],110:['wclay',0xd9cfae,0xb3a67e,1,.8],111:['wsteel',0xffc65a,0,1,.24,1],112:['wdamas',0xdfe3e8,0xa9b0ba,1,.16,1],
  /* id:[家族,主色,次色,尺度,粗糙度,金屬度,變體] */
@@ -19,6 +19,7 @@ const MATDEF={99:['wsteel',0x474a51,0,1,.36,1],100:['wblade',0xe2e6ea,0,1,.17,1]
  66:['flame',0xffc05a,0xff6a1a,1,.9,0,0],67:['flame',0x9cf4ff,0x2fb0ea,1,.9,0,0],68:['flame',0xffb040,0xe8430e,1,.9,0,1],11:['ember',0x2c1b13,0xff6a18,1,.9],21:['cactus',0x4f8f43,0xe8e6c8,1,.6],78:['lava',0x401008,0xff5a10,1,.6],84:['cap',0xb8322c,0xf3e6d6,1,.4],98:['tnt',0xb8382a,0xeae0cf,1,.7],
  22:['plant',0xc2b14a,0x7f9a3a,1,.7,0,0],23:['plant',0x6f9a58,0x7a5a34,1,.7,0,1],90:['plant',0xdc3226,0x3f7a2a,1,.6,0,2],91:['plant',0xf7cf2a,0x4a8a2c,1,.6,0,3],92:['plant',0x6a78ec,0x3f7a2a,1,.6,0,4],93:['plant',0x74a848,0x3f7a2a,1,.6,0,5],94:['plant',0x8a6a42,0x5c4426,1,.9,0,6],95:['plant',0xd23a30,0xe8dcc8,1,.5,0,7],86:['plant',0x5ff0e4,0xbfe8e0,1,.4,0,8],97:['plant',0x5f9a3e,0x35661f,1,.6,0,9],6:['ice',0x2a6f86,0x4fa0b4,1,.05,0,0]};
 for(const k in NEW_MAT)MATDEF[k]=NEW_MAT[k];
+for(const k in TILE_MAT)MATDEF[k]=TILE_MAT[k];
 const bakeFS=COMMON+`
 in vec2 vq;layout(location=1) out vec4 oS;layout(location=2) out vec4 oE;
 uniform vec4 uD,uC1,uC2;uniform float uId;
@@ -35,7 +36,7 @@ float pn2(vec2 p,vec2 per){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec2 a=mod
 /* 沿 x 方向拉長的雜訊：拉絲、木紋、刮痕 */
 float pa(vec2 p,vec2 per,int o){float s=0.,a=.5,n=0.;for(int i=0;i<o;i++){s+=a*pn2(p*per,per);n+=a;per*=2.;a*=.55;sd+=7.7;}sd-=7.7*float(o);return s/n;}
 float scratch(vec2 p){float s=0.;for(int i=0;i<3;i++){float k=float(i);vec2 q=mat2(1.,k-1.,1.-k,1.)*p;float l=pn2(q*vec2(3.,90.)+k*7.,vec2(3.,90.)),m=pn2(q*vec2(5.,5.)+k*3.,vec2(5.));s=max(s,smoothstep(.035,0.,abs(l-.5))*smoothstep(.62,.8,m));}return s;}
-${NEW_BAKE_FN}
+${NEW_BAKE_FN}${TILE_BAKE_FN}
 void main(){
  gl_FragColor=vec4(0);oS=vec4(0);oE=vec4(0);vec2 p=vq;float idf=uId;
  vec4 D=uD;int fam=int(D.x+.5);float sc=D.y,rg=D.z,vr=floor(D.w+.5);vec3 c1=uC1.rgb,c2=uC2.rgb;float mt=uC1.a;sd=idf*1.37;
@@ -118,9 +119,9 @@ void main(){
  else if(fam==48){h=.5;c=mix(c1,c2,p.y);r=rg;}
  else if(fam==49){vec2 q=p*46.;vec2 i=floor(q),f=fract(q);float o=mod(i.x+i.y,2.);float t=o>.5?sin(f.x*3.14159):sin(f.y*3.14159);h=.15+t*.75;c=mix(c2,c1,t)*(.75+.5*pf(p,20.,3));}
  else if(fam==50){float w=pf(p,9.,4),cr=smoothstep(.05,0.,abs(pf(p,6.,4)-.5));h=.55+(w-.5)*.5-cr*.3+(fine-.5)*.2;c=mix(c2,c1,w*1.2)*(.85+.3*fine)*(1.-cr*.25);}
-${NEW_BAKE}
+${NEW_BAKE}${TILE_BAKE}
  /* 1024 級微細節：毛孔、砂粒、纖維 */
- {float mic=pf(p,230.,2)-.5,ks=fam==14||fam==48||fam==25||fam==20?0.:fam==12?.25:fam==11?.5:1.;h+=mic*.10*ks;c*=1.+mic*.30*ks;r+=mic*.10*ks;}
+ {float mic=pf(p,230.,2)-.5,ks=fam>=84?(rg<.5?.08:.8):fam==14||fam==48||fam==25||fam==20?0.:fam==12?.25:fam==11?.5:1.;h+=mic*.10*ks;c*=1.+mic*.30*ks;r+=mic*.10*ks;}
  h=sat(h);gl_FragColor=vec4(sqrt(sat(c)),al);oS=vec4(0,clamp(r,.03,1.),sat(m),1.-h);oE=vec4(sqrt(sat(em)),1.);
 }`;
 const normalFS=`precision highp float;in vec2 vq;uniform sampler2D uS;uniform float uTile;
@@ -160,27 +161,29 @@ let atlasJob=null,iconCache=new Map(),iconPixels=null,atlasRT=null;
 function genMips(tex){const t=renderer.properties.get(tex).__webglTexture;renderer.state.bindTexture(tex.isData3DTexture?gl.TEXTURE_3D:gl.TEXTURE_2D,t);gl.generateMipmap(tex.isData3DTexture?gl.TEXTURE_3D:gl.TEXTURE_2D);}
 const S3=gl.getExtension('WEBGL_compressed_texture_s3tc'),RG=gl.getExtension('EXT_texture_compression_rgtc'),AF=gl.getExtension('EXT_texture_filter_anisotropic'),BCOK=!!(S3&&RG);
 /** 以原生 WebGL 建立紋理陣列，再包成 three 可用的貼圖物件 */
-function rawArray(fmt,size,levels,near){const t=new THREE.DataArrayTexture(null,1,1,1),g=gl.createTexture(),A=gl.TEXTURE_2D_ARRAY;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(A,g);gl.texStorage3D(A,levels,fmt,size,size,LAYERS);gl.texParameteri(A,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(A,gl.TEXTURE_MAG_FILTER,near?gl.NEAREST:gl.LINEAR);gl.texParameteri(A,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(A,gl.TEXTURE_WRAP_T,gl.REPEAT);if(AF)gl.texParameterf(A,AF.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(AF.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));const p=renderer.properties.get(t);p.__webglTexture=g;p.__webglInit=true;t.free=()=>{gl.deleteTexture(g);};t.gl=g;return t;}
+function rawArray(fmt,size,levels,near,n=LAYERS){const t=new THREE.DataArrayTexture(null,1,1,1),g=gl.createTexture(),A=gl.TEXTURE_2D_ARRAY;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(A,g);gl.texStorage3D(A,levels,fmt,size,size,n);gl.texParameteri(A,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(A,gl.TEXTURE_MAG_FILTER,near?gl.NEAREST:gl.LINEAR);gl.texParameteri(A,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(A,gl.TEXTURE_WRAP_T,gl.REPEAT);if(AF)gl.texParameterf(A,AF.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(AF.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));const p=renderer.properties.get(t);p.__webglTexture=g;p.__webglInit=true;t.free=()=>{gl.deleteTexture(g);};t.gl=g;return t;}
 const useArr=t=>{renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY,t.gl);};
 /** 配置四個紋理陣列（烘焙與讀快取共用） */
-function atlasAlloc(tile,pix){const bc=BCOK&&!pix&&tile>=64,levels=bc?Math.log2(tile)-1:Math.log2(tile)+1,es=Math.min(256,tile),F3=S3?.COMPRESSED_RGBA_S3TC_DXT5_EXT,F5=RG?.COMPRESSED_RED_GREEN_RGTC2_EXT,fm=bc?[F3,F3,F5]:[gl.RGBA8,gl.RGBA8,gl.RGBA8],arr=fm.map(f=>rawArray(f,tile,levels,pix)),em=rawArray(gl.RGBA8,es,Math.log2(es)+1,pix);return{bc,levels,es,fm,arr,em,free(){for(const t of [...arr,em])t.free();}};}
+function atlasAlloc(tile,pix){const bc=BCOK&&!pix&&tile>=64,levels=bc?Math.log2(tile)-1:Math.log2(tile)+1,es=Math.min(256,tile),F3=S3?.COMPRESSED_RGBA_S3TC_DXT5_EXT,F5=RG?.COMPRESSED_RED_GREEN_RGTC2_EXT,fm=bc?[F3,F3,F5]:[gl.RGBA8,gl.RGBA8,gl.RGBA8],arr=fm.map(f=>rawArray(f,tile,levels,pix)),em=rawArray(gl.RGBA8,es,Math.log2(es)+1,pix,EMI_IDS.length);return{bc,levels,es,fm,arr,em,free(){for(const t of [...arr,em])t.free();}};}
 /** 64×64 的圖磚像素轉成畫布（背包圖示用） */
-function iconFrom(ib){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),im=g.createImageData(64,64);for(let j=0;j<64;j++)for(let i=0;i<64;i++){const a=((63-j)*64+i)*4,b=(j*64+i)*4;im.data[b]=ib[a];im.data[b+1]=ib[a+1];im.data[b+2]=ib[a+2];im.data[b+3]=ib[a+3]>100?255:0;}g.putImageData(im,0,0);return c;}
+function iconFrom(ib,tl){const c=document.createElement('canvas');c.width=c.height=64;if(tl)c.tm=new Uint8Array(4096);const g=c.getContext('2d'),im=g.createImageData(64,64);for(let j=0;j<64;j++)for(let i=0;i<64;i++){const a=((63-j)*64+i)*4,b=(j*64+i)*4;if(tl)c.tm[b>>2]=Math.max(0,ib[a+3]*2-255);im.data[b]=ib[a];im.data[b+1]=ib[a+1];im.data[b+2]=ib[a+2];im.data[b+3]=ib[a+3]>100?255:0;}g.putImageData(im,0,0);return c;}
+/** 染色瓷磚的圖示：依遮罩（取自烘焙結果的透明度）乘上顏色 */
+function tintIcon(id,l=faceTile(id,[0,1,0])){const s=tilePixels(l),k=BTINT[id];if(!k||!s.tm)return s;const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),im=s.getContext('2d').getImageData(0,0,64,64),d=im.data;for(let i=0;i<4096;i++){const m=s.tm[i]/255;for(let j=0;j<3;j++)d[i*4+j]=Math.min(255,d[i*4+j]*Math.sqrt(1+(k[j]/128-1)*m));}g.putImageData(im,0,0);return c;}
 /** 每一層＝一種材質；一次只烘焙一層，避免畫面停住 */
 function* bakeGpuAtlas(tile,style){
  const pix=style==='pixel',A=atlasAlloc(tile,pix),{bc,levels,es,fm,arr,em}=A,sink=bakeOnly?null:acSink(tile,style),opt={minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,generateMipmaps:false,depthBuffer:false};
  const rt=new THREE.WebGLMultipleRenderTargets(tile,tile,3,opt),nr=new THREE.WebGLRenderTarget(tile,tile,{...opt,type:THREE.HalfFloatType}),near={minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false};
  const er=new THREE.WebGLMultipleRenderTargets(bc?tile/4:tile,bc?tile/4:tile,3,bc?{...near,type:THREE.UnsignedIntType,format:THREE.RGBAIntegerFormat,internalFormat:'RGBA32UI'}:near),sr=new THREE.WebGLRenderTarget(es,es,near),ir=new THREE.WebGLRenderTarget(64,64,near);
- const icons=[];let size=es*es*4+16384;for(let l=0;l<levels;l++){const s=tile>>l;size+=(bc?Math.max(1,s/4)**2*16:s*s*4)*3;}
+ const icons=[];let size=16384;for(let l=0;l<levels;l++){const s=tile>>l;size+=(bc?Math.max(1,s/4)**2*16:s*s*4)*3;}
  const hex=v=>{const c=[(v>>16)&255,(v>>8)&255,v&255].map(q=>Math.pow(q/255,2.2));return V4(...c,0);};
  const AM=atlasMats(),{un,nm,cp}=AM,enc=AM.enc[bc?1:0];nm.uniforms.uS.value=rt.texture[1];nm.uniforms.uTile.value=tile;enc.uniforms.tC.value=rt.texture[0];enc.uniforms.tS.value=rt.texture[1];enc.uniforms.tN.value=nr.texture;
  const buf=new Uint32Array(tile*tile/4),ib=new Uint8Array(64*64*4);
- for(let id=1;id<=LAYERS;id++){const m=MATDEF[id];if(!m||bakeOnly&&!bakeOnly.includes(id))continue;const U1=un,bm=AM.bm[AM.of[FAM[m[0]]]];U1.uD.value.set(FAM[m[0]],m[3],m[4],m[6]??0);U1.uC1.value.copy(hex(m[1]));U1.uC1.value.w=m[5]??0;U1.uC2.value.copy(hex(m[2]));U1.uId.value=id;const pk=sink?.ok?new Uint8Array(size):null;let po=0;
+ for(let id=1;id<=LAYERS;id++){const m=MATDEF[id];if(!m||bakeOnly&&!bakeOnly.includes(id))continue;const U1=un,bm=AM.bm[AM.of[FAM[m[0]]]];U1.uD.value.set(FAM[m[0]],m[3],m[4],m[6]??0);U1.uC1.value.copy(hex(m[1]));U1.uC1.value.w=m[5]??0;U1.uC2.value.copy(hex(m[2]));U1.uId.value=id;const eL=EMI_IDS.indexOf(id),pk=sink?.ok?new Uint8Array(size+(eL<0?0:es*es*4)):null;let po=0;
   drawQuad(bm,rt);for(const t of rt.texture)genMips(t);drawQuad(nm,nr);genMips(nr.texture);
   for(let l=0;l<levels;l++){const s=tile>>l,n=bc?Math.max(1,s/4):s;enc.uniforms.uL.value=l;enc.uniforms.uS.value=s;er.viewport.set(0,0,n,n);drawQuad(enc,er);
    for(let k=0;k<3;k++){gl.readBuffer(gl.COLOR_ATTACHMENT0+k);useArr(arr[k]);if(bc){const v=buf.subarray(0,n*n*4);gl.readPixels(0,0,n,n,gl.RGBA_INTEGER,gl.UNSIGNED_INT,v);gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,s,s,1,fm[k],new Uint8Array(v.buffer,0,n*n*16));if(pk){pk.set(new Uint8Array(v.buffer,0,n*n*16),po);po+=n*n*16;}}else{gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,0,0,s,s);if(pk){gl.readPixels(0,0,s,s,gl.RGBA,gl.UNSIGNED_BYTE,pk.subarray(po,po+=s*s*4));}}}gl.readBuffer(gl.COLOR_ATTACHMENT0);}
-  cp.uniforms.t.value=rt.texture[2];cp.uniforms.l.value=Math.log2(tile/es);drawQuad(cp,sr);useArr(em);gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,id-1,0,0,es,es);if(pk)gl.readPixels(0,0,es,es,gl.RGBA,gl.UNSIGNED_BYTE,pk.subarray(po,po+=es*es*4));
-  if(isTile(id)){cp.uniforms.t.value=rt.texture[0];cp.uniforms.l.value=Math.log2(tile/64);drawQuad(cp,ir);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,ib);icons[id]=iconFrom(ib);if(pk)pk.set(ib,po);}
+  if(eL>=0){cp.uniforms.t.value=rt.texture[2];cp.uniforms.l.value=Math.log2(tile/es);drawQuad(cp,sr);useArr(em);gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,eL,0,0,es,es);if(pk)gl.readPixels(0,0,es,es,gl.RGBA,gl.UNSIGNED_BYTE,pk.subarray(po,po+=es*es*4));}
+  if(isTile(id)){cp.uniforms.t.value=rt.texture[0];cp.uniforms.l.value=Math.log2(tile/64);drawQuad(cp,ir);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,ib);icons[id]=iconFrom(ib,id>=T.TL_SQ);if(pk)pk.set(ib,po);}
   if(pk)sink.put(id,pk);
   yield id/LAYERS;}
  useArr(em);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);renderer.setRenderTarget(null);for(const o of [rt,nr,er,sr,ir])o.dispose();sink?.done();
@@ -221,7 +224,7 @@ function blockIcon(id,size=40){
   else if(isTorch(id)){c.drawImage(tilePixels(id),42,30,12,58);const g=c.createRadialGradient(48,24,2,48,24,20);g.addColorStop(0,id===BLOCK.TORCH?'#fff2b8':'#e8ffff');g.addColorStop(.5,id===BLOCK.TORCH?'#ff9a30':'#35c4ea');g.addColorStop(1,'#0000');c.fillStyle=g;c.fillRect(20,0,56,52);}
   else if(flat){c.drawImage(tilePixels(TILE_OF[id]),6,4,84,88);}
   else if(MODEL[id])modelIcon(c,id);
-  else{const gt=GLASS_ST[id]?glassTile(id):null,top=gt??tilePixels(faceTile(id,[0,1,0])),side=gt??tilePixels(faceTile(id,[1,0,0]));const f=(im,a,b,cc,d,e,g,dark)=>{c.setTransform(a,b,cc,d,e,g);c.drawImage(im,0,0);if(dark){c.globalCompositeOperation='source-atop';c.fillStyle=`rgba(0,0,0,${dark})`;c.fillRect(0,0,64,64);c.globalCompositeOperation='source-over';}};
+  else{const gt=GLASS_ST[id]?glassTile(id):null,top=gt??tintIcon(id),side=gt??tintIcon(id,faceTile(id,[1,0,0]));const f=(im,a,b,cc,d,e,g,dark)=>{c.setTransform(a,b,cc,d,e,g);c.drawImage(im,0,0);if(dark){c.globalCompositeOperation='source-atop';c.fillStyle=`rgba(0,0,0,${dark})`;c.fillRect(0,0,64,64);c.globalCompositeOperation='source-over';}};
    const k=40/64;f(side,k,k*.5,0,k*1.1,8,26,.18);f(side,k,-k*.5,0,k*1.1,48,46,.42);f(top,k,-k*.5,k,k*.5,8,26,0);c.setTransform(1,0,0,1,0,0);}
   iconCache.set(id,base);}
  el.getContext('2d').drawImage(base,0,0,size*2,size*2);return el;

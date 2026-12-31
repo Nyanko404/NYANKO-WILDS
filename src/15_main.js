@@ -6,12 +6,12 @@ function simulate(dt,active){
  stepCubes(dt);const t=U.uTime.value;stepDrops(dt,t);stepFallers(dt);stepFuses(dt,t);stepDoors(dt);stepArmsFx(dt);stepFx(dt);
 }
 /** 動態解析度：看顯示卡實際花的時間，不看會被垂直同步鎖住的幀率。以 5% 為一格，並留緩衝避免來回跳 */
-let dynWait=0;
+let dynWait=0,dynBad=0;
 function dynStep(dt){dynT-=dt;if(dynT>0||frameNo<60)return;dynT=.5;const bud=1000/goalFps()*(fg.run?1.6:.9),ms=gpuT.ms,has=gpuT.ext&&ms>0,r=has?bud/ms:(fg.run?fg.out:fps)/goalFps()/.97;let s=dynScale;
  /* 先放寬看不太出來的項目，再降解析度；恢復時相反 */const L=cfg.sched?sched.lv:0;
- if(r<.97){dynWait=6;if(cfg.sched&&L<1||cfg.sched&&dynScale<=.75&&L<3){schedSet(L+1);dynT=.8;return;}s=dynScale*Math.max(.75,Math.sqrt(r*.97));if(cfg.sched&&L<3)s=Math.max(s,.75);}
+ if(r<.97){dynWait=6;if(cfg.sched&&L<1||cfg.sched&&(dx.on||dynScale<=.75)&&L<3){schedSet(L+1);dynT=.8;return;}s=dynScale*Math.max(.75,Math.sqrt(r*.97));if(cfg.sched&&L<3)s=Math.max(s,.75);}
  else if((dynWait-=1)<0&&(has?r>1.3:r>1)){if(L>1||L&&dynScale>=1){dynWait=has?6:16;schedSet(L-1);return;}if(dynScale<1){s=dynScale+.05;dynWait=has?4:16;}}
- s=clamp(Math.round(s*20)/20,.5,1);if(s!==dynScale){dynScale=s;gpuT.n=0;resizeTargets();}}
+ if(dx.on){/* DLSS 模式只往下降一檔就停住：換解析度會重建資源，不能來回跳。算圖超過 24 毫秒才考慮 */if(cfg.dynRes&&has&&ms>24&&L>=3&&dynScale>.7&&!dx.force){if(++dynBad>5){dynBad=0;const k=cfg.scale*dynScale,n=k>.62?.58:k>.54?.5:k>.45&&ms>40?.333:0;if(n){dynScale=n/cfg.scale;gpuT.n=0;resizeTargets();}}}else dynBad=0;return;}s=clamp(Math.round(s*20)/20,.5,1);if(s!==dynScale){dynScale=s;gpuT.n=0;resizeTargets();}}
 function frame(now,manual){
  if(stopped)return;if(manual!==true){pace.schedule();if(!pace.ok(now))return;}/* 暫停或開著選單時約 30 幀就夠，讓電腦休息 */if(manual!==true&&!holding&&gameStarted&&!playing()&&screenName!=='inventory'&&!photo&&now-lastT<30)return;if(holding&&manual!==true){lastT=now;fg.pend=false;return;}if(manual!==true){fg.tick(now);/* 補幀乙拍：只把算好的這一幀顯示出來 */if(fg.pend){fg.pend=false;if(fg.run){renderer.info.reset();fg.show();return;}}}const raw=Math.max(.001,(now-lastT)/1000);lastT=now;fps+=(1/raw-fps)*.06;
  /* 幀時間平滑：畫面間隔忽長忽短時，動作仍等速前進；誤差會慢慢補回，不影響總時間 */
@@ -41,7 +41,7 @@ function usedMats(){
  const L=[],on=(c,...m)=>{if(c)for(const q of m)L.push([q,quadCam]);},A=atlasMats();
  on(!acS.hit,...A.bm,A.nm,A.enc[BCOK&&cfg.texStyle!=='pixel'?1:0],A.cp);
  on(1,skyPass,sunPass,znPass,giPass,temporalPass,atrousPass,lightPass,reflPass,refTemporal,compPass,copyPass,lumPass,bloomDown,bloomUp,finalPass,outPass,partSim,spMat,flipBake);on(cfg.swe,ripA,ripB);on(cfg.planar||cfg.probe,bgPass);
- on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
+ on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass,layPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(dx.on,dxPack);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
  for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
 }
 /** 分批平行編譯；同時最多 4 支，完成才送下一支。onStep(完成, 總數) */
@@ -65,6 +65,7 @@ async function bootRun(){
  guard.set('第一次繪圖');say('正在準備畫面');let t=performance.now(),ms=0;lastT=t-16;
  for(const k of [.3,.5,.75,1]){softK=k;resizeTargets();let best=1e9;for(let i=0;i<4;i++){t+=16;frame(t,true);const g=await gpuIdle();if(i)best=Math.min(best,g);await wait(0);}ms=best;bar(.91+.09*k);/* 下一級像素約 2 倍，預估過重就停在這裡 */if(k<1&&best>120){cfg.dynRes=true;dynScale=k;break;}}
  softK=1;resizeTargets();guard.gpuMs=ms;bootN=-1;window.NyankoDesk?.ready();$('boot').classList.add('off');guard.set('遊戲畫面');setTimeout(()=>{if(!stopped)guard.clear();},12000);if(guard.note)notify(guard.note);lastT=performance.now();requestAnimationFrame(frame);
- if(cfg.autoQ&&autoRec.ms===undefined)await autoTune();
+ if(window.NyankoDesk?.info.bench){benchRun();return;}
+ if(cfg.autoQ&&autoRec.ms===undefined)await autoTune();if(dx.force||dx.lockd)dx.askFix();
 }
 if(location.hash==='#dev')window.__bw={eval:s=>eval(s)};else bootRun().catch(e=>{if(!gl.isContextLost()&&!guard.lost){console.error(e);say('啟動失敗：'+e.message);}});

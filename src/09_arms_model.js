@@ -82,7 +82,8 @@ void main(){vec3 g=normalize(vN);vec3 d1=dFdx(vR),d2=dFdy(vR);if(vW.y<uClipY)dis
   gl_FragColor=vec4(vT.rgb,1.);return;
 #endif
   if(uForward>.5){gl_FragColor=vec4(e,1.);return;}gout(e,g,g,vT.rgb*.2,1.,.4,0.,1.,uKind);return;}
- float l=floor(vL+.5);vec2 a=dFdx(vU)*uMipK,b=dFdy(vU)*uMipK;vec3 q=vec3(fract(vU),l);vec4 c=textureGrad(uAtlasC,q,a,b),s=textureGrad(uAtlasS,q,a,b);vec2 m=(textureGrad(uAtlasN,q,a,b).xy*2.-1.)*uNrmK*.75;
+ float l=floor(vL+.5);vec2 a=dFdx(vU)*uMipK,b=dFdy(vU)*uMipK;vec3 q=vec3(fract(vU),l);vec4 c=textureGrad(uAtlasC,q,a,b),s=textureGrad(uAtlasS,q,a,b);/* 法線與粗糙度不套用銳利化的 mip 偏移：刮痕小於一個像素時要先平均，否則每條都會各自閃光 */vec2 na=dFdx(vU),nb=dFdy(vU);s.rgb=textureGrad(uAtlasS,q,na,nb).rgb;
+ bool hard=l==98.||l==101.||l==105.||l==106.;vec2 m=(textureGrad(uAtlasN,q,na,nb).xy*2.-1.)*uNrmK*(hard||s.b>.5?.20:.45);
  vec3 q1=cross(d2,g),q0=cross(g,d1),T=q1*a.x+q0*b.x,Bt=q1*a.y+q0*b.y;float k=max(dot(T,T),dot(Bt,Bt));vec3 n=k>0.?normalize((T*m.x+Bt*m.y)*inversesqrt(k)+g):g;if(nanV(n))n=g;
  vec3 alb=c.rgb*c.rgb*vT.rgb*vT.rgb;float ro=s.g,me=s.b,e=vT.a;
  /* 稜線磨損：金屬露出亮面、烤漆剝落 */
@@ -90,7 +91,7 @@ void main(){vec3 g=normalize(vN);vec3 d1=dFdx(vR),d2=dFdy(vR);if(vW.y<uClipY)dis
  if(e>1.5){ro=.10;alb=mix(alb,vec3(.86,.88,.9),.6);n=normalize(mix(n,g,.6));}
  if(uKind>3.5)mudBody(vW,uObjWet,alb,ro,me);
  {float mi=1.;wetSurf(vU*vec2(1.4,1.4),vW,g.y>.55?vec3(g.x,.55,g.z):g,uKind<3.5?uHandWet:max(uObjWet,soakAt(vW)),s.a,0.,me,alb,ro,n,mi);}
- float a2=ro*ro;vec3 n1=dFdx(n),n2=dFdy(n);a2=sqrt(a2*a2+min(.35*(dot(n1,n1)+dot(n2,n2)),.10));ro=sqrt(a2);
+ float a2=ro*ro;vec3 n1=dFdx(n),n2=dFdy(n);a2=sqrt(a2*a2+min(.5*(dot(n1,n1)+dot(n2,n2)),.18));ro=sqrt(a2);
  float ht=uHeat*smoothstep(.35,.85,vF)*me;vec3 em=vec3(2.2,.36,.04)*ht*ht*2.;
 #if ICON==1
  vec3 V=vec3(1,0,0),L=normalize(vec3(.75,.75,-.35)),R=reflect(-V,n),H=normalize(L+V);float nl=sat(dot(n,L)),sp=pow(sat(dot(n,H)),2./max(a2*a2,.002))*(.25/max(a2,.03));vec3 f0=mix(vec3(.04),alb,me);float env=mix(.30,1.25,smoothstep(-.35,.75,R.y))+smoothstep(.6,.95,dot(R,normalize(vec3(.6,.3,.75))))*1.3;

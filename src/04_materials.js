@@ -1,4 +1,6 @@
 /* ───── 方塊材質：G-buffer 與前向（平面反射／探針）共用一份著色器 ───── */
+/* 圖層查表（第 n 層的自發光位置、最高點）與體素瓷磚的顏色 */
+U.uEmi=u(packLut(i=>EMI_IDS.indexOf(i+1)));U.uTop=u(packLut(i=>TOP_D[i+1]??0));U.uVT=u(VT_LIN);
 const mat=(o,defs={})=>{const m=new THREE.ShaderMaterial({uniforms:{...U,...(o.uniforms||{})},vertexShader:'precision highp float;precision highp int;\n'+o.vs,fragmentShader:o.fs,side:o.side??THREE.FrontSide,transparent:!!o.transparent,depthTest:o.depthTest??true,depthWrite:o.depthWrite??true,blending:o.blending??THREE.NoBlending,toneMapped:false,defines:{TEMPORAL:1,...defs}});m.premultipliedAlpha=true;return m;};
 /* 圖集座標 → 紋理陣列（xy=圖磚內座標、z=層） */
 const ATL_FN=`vec3 atl(vec2 u){vec2 s=vec2(${(TILE_STRIDE/ATLAS_WIDTH).toFixed(8)},${(TILE_STRIDE/ATLAS_HEIGHT).toFixed(8)}),q=vec2(u.x,1.-u.y)/s,k=floor(q),f=fract(q);f.y=1.-f.y;return vec3((f-${(TILE_PADDING/TILE_STRIDE).toFixed(8)})*${(TILE_STRIDE/TILE_SIZE).toFixed(8)},k.y*${ATLAS_COLS}.+k.x);}`;
@@ -46,7 +48,7 @@ const vec2 EXT=TS*AR;vec2 gOrg,gOrg2;float gL,gL2;bool gMx=false,gMy=false;
 /* x＝冷殼程度、y＝裂縫亮度 */vec2 lavaH(vec2 p,float t){float a=fbm2(p+vec2(t,-t*.7)),b=fbm2(p*1.9+a*2.2+vec2(-t*1.3,t)),k=abs(vnoise(p*3.1+a*2.6)-.5)*2.,j=abs(vnoise(p*7.3+b*2.)-.5)*2.;return vec2(smoothstep(.40,.60,a*.5+b*.5),(1.-smoothstep(.0,.13,k))*.9+(1.-smoothstep(.0,.10,j))*.35);}
 vec2 wr(vec2 q){vec2 p=(q-gOrg)/EXT;if(gMx)p.x=1.-abs(1.-abs(p.x));if(gMy)p.y=1.-abs(1.-abs(p.y));return p;}
 vec4 tg(sampler2DArray a,vec2 q,vec2 dx,vec2 dy){return textureGrad(a,vec3(wr(q),gL),dx/EXT,dy/EXT);}
-float hg(vec2 q,float l){return textureLod(uAtlasS,vec3(wr(q),gL),l).a;}
+${LUT_LIB}float hg(vec2 q,float l){return textureLod(uAtlasS,vec3(wr(q),gL),l).a;}
 vec4 tx(sampler2DArray a,vec2 q,vec2 o,float b,vec2 dx,vec2 dy){vec4 c=tg(a,q,dx,dy);return b<=.001?c:mix(c,textureGrad(a,vec3((o-gOrg2)/EXT,gL2),dx/EXT,dy/EXT),b);}
 void main(){
  if(vW.y<uClipY)discard;
@@ -63,29 +65,28 @@ void main(){
  vec2 q=vUv2;if(plant||leaf){/* 花草的貼圖不能環繞，否則另一側的邊緣會透出來 */vec2 m=min(vec2(.25),TS*uTileTexel*.5*max(1.,gl*k)*AR/ext)*ext;q=clamp(q,org+m,org+ext-m);}else{gMx=(uMirX[int(id)>>5]>>(uint(id)&31u)&1u)==1u;gMy=(uMirY[int(id)>>5]>>(uint(id)&31u)&1u)==1u;}float micro=1.;
  float fd=(1.-smoothstep(34.,78.,dist))*smoothstep(.06,.24,ve.z);
  if(fd>.01&&!plant&&!leaf&&!flame&&uPom>.5){ /* 視差遮蔽貼圖 + 自陰影 */
-  /* 高度圖用固定層級取樣，步數隨距離遞減 */float hl=max(0.,log2(max(gl*k,1e-4)));float n=max(4.,floor(mix(uPom,uPom*.45,ve.z)*(1.-.6*smoothstep(10.,60.,dist))));float ld=1./n;vec2 sv=ve.xy/max(ve.z,.22)*uPomK*TS*AR*fd*ld,pv=q;float dep=0.,pg=0.;
-  for(float i=0.;i<n;i++){float g=hg(q,hl)-dep;if(g<=0.){q=mix(pv,q,sat(pg/max(pg-g,1e-5)));break;}pg=g;pv=q;q-=sv;dep+=ld;}
+  /* 高度圖用固定層級取樣，步數隨距離遞減 */float hl=max(0.,log2(max(gl*k,1e-4)));float n=max(4.,floor(mix(uPom,uPom*.45,ve.z)*(1.-.6*smoothstep(10.,60.,dist))));vec2 pl=ve.xy/max(ve.z,.22)*uPomK*fd;/* 整段位移只跨幾個像素時，步數跟著減少 */n=min(n,max(4.,ceil(length(pl)/(uTileTexel*exp2(hl))*1.5)+1.));float ld=1./n,d0=lut(uTop,gL)/255.;/* 直接從這種材質的最高點開始走 */vec2 sv=pl*TS*AR*ld,pv=q-=pl*TS*AR*d0;float dep=d0,pg=0.;
+  for(float i=d0*n;i<n;i++){float g=hg(q,hl)-dep;if(g<=0.){q=mix(pv,q,sat(pg/max(pg-g,1e-5)));break;}pg=g;pv=q;q-=sv;dep+=ld;}
   vec3 ls=vec3(dot(uSunDir,F[0]),dot(uSunDir,F[1]),dot(uSunDir,N));
-  if(ls.z>.05&&uPom>10.&&dist<48.){float h0=hg(q,hl);vec2 sl=ls.xy/max(ls.z,.2)*uPomK*TS*AR*fd*h0/5.;float occ=0.;for(float i=1.;i<=5.;i++){float hs=hg(q+sl*i,hl);occ=max(occ,(h0*(1.-i/5.)-hs)*(1.2-i*.12));}micro=1.-sat(occ*3.2)*fd;}
+  if(ls.z>.05&&uPom>10.&&dist<48.){float h0=hg(q,hl);vec2 sl=ls.xy/max(ls.z,.2)*uPomK*TS*AR*fd*h0/5.;float occ=0.;for(float i=1.;i<=5.;i++){/* 光線已高過最高點，後面不可能再被擋 */if(h0*(1.-i*.2)<=d0)break;float hs=hg(q+sl*i,hl);occ=max(occ,(h0*(1.-i/5.)-hs)*(1.2-i*.12));}micro=1.-sat(occ*3.2)*fd;}
  }
  /* 相鄰材質過渡 + 方塊倒角 */
  vec2 lf=sat((vUv2-org)/ext);vec4 ed=vec4(lf.x,1.-lf.x,lf.y,1.-lf.y);vec4 ad=vec4(mod(vTr.x,128.),floor(vTr.x/128.),mod(vTr.y,128.),floor(vTr.y/128.));
  /* 方塊過渡：交界線以世界座標雜訊位移，兩側權重互補所以連續；再依兩種材質的高度咬合 */
- float wob=((vnoise(vW.xz*1.35+vW.y*1.1)-.5)*.30+(vnoise(vW.xz*4.3+vW.y*3.7+7.)-.5)*.13)*uBlend,bw=.05+.13*uBlend;vec4 sd=vec4(lf.x-wob,1.-lf.x+wob,lf.y-wob,1.-lf.y+wob),inf=smoothstep(vec4(bw),vec4(-bw),sd)*step(.5,ad)*step(.01,uBlend);float bl=inf.x,nt=ad.x;
+ float bl=0.,nt=0.;vec2 oq=q;if(vTr.x+vTr.y>.5){float wob=((vnoise(vW.xz*1.35+vW.y*1.1)-.5)*.30+(vnoise(vW.xz*4.3+vW.y*3.7+7.)-.5)*.13)*uBlend,bw=.05+.13*uBlend;vec4 sd=vec4(lf.x-wob,1.-lf.x+wob,lf.y-wob,1.-lf.y+wob),inf=smoothstep(vec4(bw),vec4(-bw),sd)*step(.5,ad)*step(.01,uBlend);bl=inf.x;nt=ad.x;
  if(inf.y>bl){bl=inf.y;nt=ad.y;}if(inf.z>bl){bl=inf.z;nt=ad.z;}if(inf.w>bl){bl=inf.w;nt=ad.w;}
- float ni=max(0.,nt-1.);vec2 no=vec2(mod(ni,${ATLAS_COLS}.)*stride.x,1.-(floor(ni/${ATLAS_COLS}.)+1.)*stride.y)+PD*AR;gOrg2=no;gL2=ni;/* 鄰居的貼圖照它自己的座標延伸過來，紋路直接接上 */vec2 oq=no+(q-org);
- if(bl>.002){float da=tg(uAtlasS,q,gx,gy).a,db=textureGrad(uAtlasS,vec3((oq-no)/EXT,ni),gx/EXT,gy/EXT).a;bl=smoothstep(.22,.78,bl+(da-db)*.9*bl*(1.-bl)*4.*.6);}
+ float ni=max(0.,nt-1.);vec2 no=vec2(mod(ni,${ATLAS_COLS}.)*stride.x,1.-(floor(ni/${ATLAS_COLS}.)+1.)*stride.y)+PD*AR;gOrg2=no;gL2=ni;/* 鄰居的貼圖照它自己的座標延伸過來，紋路直接接上 */oq=no+(q-org);
+ if(bl>.002){float da=tg(uAtlasS,q,gx,gy).a,db=textureGrad(uAtlasS,vec3((oq-no)/EXT,ni),gx/EXT,gy/EXT).a;bl=smoothstep(.22,.78,bl+(da-db)*.9*bl*(1.-bl)*4.*.6);}}
  vec4 col=tx(uAtlasC,q,oq,bl,gx,gy);
- if((leaf||plant)){float a=tg(uAtlasC,q,gx,gy).a;a*=1.+max(0.,log2(max(gl,1.)))*.22;if(leaf&&mod(floor(bits/2.),2.)>.5){/* 立體枝葉：邊緣參差地收掉 */vec2 e2=abs(lf-.5)*2.;vec2 q2=lf*5.+floor(vW.xz)*3.7;a*=1.-smoothstep(.62,1.02,length(e2)*.86+(vnoise(q2)*.6+vnoise(q2*2.7)*.4-.42)*.80);}if(a<.42)discard;}
- vec4 nm=tx(uAtlasN,q,oq,bl,gx,gy),sf=tx(uAtlasS,q,oq,bl,gx,gy);vec3 em=tg(uAtlasE,q,gx,gy).rgb;em*=em;
- vec3 alb=col.rgb*col.rgb;vec3 tn=vTint.rgb*1.9922;float green=(id==25.)?smoothstep(.0,.05,alb.g-max(alb.r,alb.b)*1.02):1.;alb*=mix(vec3(1),tn,green);
+ if((leaf||plant)){float a=col.a;a*=1.+max(0.,log2(max(gl,1.)))*.22;if(leaf&&mod(floor(bits/2.),2.)>.5){/* 立體枝葉：邊緣參差地收掉 */vec2 e2=abs(lf-.5)*2.;vec2 q2=lf*5.+floor(vW.xz)*3.7;a*=1.-smoothstep(.62,1.02,length(e2)*.86+(vnoise(q2)*.6+vnoise(q2*2.7)*.4-.42)*.80);}if(a<.42)discard;}
+ /* 法線與粗糙度只套一半的銳利化偏移，遠處的凹凸才不會閃 */vec2 hx=dx*mix(k,min(1.,20./max(gl,.001)),.6),hy=dy*mix(k,min(1.,20./max(gl,.001)),.6);vec4 nm=tx(uAtlasN,q,oq,bl,hx,hy),sf=tx(uAtlasS,q,oq,bl,hx,hy);vec3 em=vec3(0);float eL=lut(uEmi,gL);if(eL<254.){em=textureGrad(uAtlasE,vec3(wr(q),eL),gx/EXT,gy/EXT).rgb;em*=em;}
+ vec3 alb=col.rgb*col.rgb;vec3 tn=vTint.rgb*1.9922;float green=(id==25.)?smoothstep(.0,.05,alb.g-max(alb.r,alb.b)*1.02):leaf||plant?1.:sat(col.a*2.-1.);alb*=mix(vec3(1),tn,green);
  float bv=.055;vec4 bb=(1.-smoothstep(vec4(0),vec4(bv),ed))*vec4(mod(bits,2.),mod(floor(bits/2.),2.),mod(floor(bits/4.),2.),mod(floor(bits/8.),2.));
  if(plant||leaf||flame)bb=vec4(0);
  vec3 tnm=vec3((nm.xy*2.-1.),0.);tnm.z=sqrt(max(.04,1.-dot(tnm.xy,tnm.xy)));tnm.xy*=plant||leaf?1.:uNrmK;tnm.xy+=vec2(bb.y-bb.x,bb.w-bb.z)*.62;vec3 n=normalize(F*tnm);if(dt==0.||nanV(n))n=N;if(!gl_FrontFacing&&!plant)n=-n;
  float rough=sf.g,metal=sf.b,cav=sf.r*vTint.a;
  /* 大尺度變化：打破重複感 */
- float macro=fbm2(vW.xz*.045+vW.y*.03),mac2=vnoise(vW.xz*.31+vW.y*.27);
- if(metal<.5&&!flame)alb*=.80+.28*macro+.14*mac2;
+ if(metal<.5&&!flame)alb*=.80+.28*fbm2(vW.xz*.045+vW.y*.03)+.14*vnoise(vW.xz*.31+vW.y*.27);
  alb*=1.+dot(bb,vec4(1))*.10*(1.-metal);
  float kind=0.;if(leaf||plant){kind=1.;n=normalize(mix(n,normalize(N+vec3(0,.35,0)),plant?.8:.25));}
  if(id==14.||id==47.||id==82.||id==81.||id==84.||id==89.)kind=id==81.?1.:2.;if(id==47.||id==82.)rough=min(rough,.16);
@@ -96,14 +97,14 @@ void main(){
  else if(flame)em*=2.6+.9*sin(uTime*13.+vW.x*3.);
  else em*=id==86.?2.2:id==${T.SHOJI}.||id==${T.CHO_R}.||id==${T.CHO_W}.?mix(3.4,1.1,sat(uDay)):3.4;
  /* 泥土染色：牆腳飛濺、鄰接邊緣暈染 */
- if(!plant&&!leaf&&!flame&&uStain>.01){vec2 sq=abs(N.y)>.5?vW.xz:vec2(vW.x+vW.z,vW.y);float m=0.,sn=vnoise(sq*.9)*.55+vnoise(sq*2.7)*.3+vnoise(sq*8.)*.15;if(mod(floor(bits/512.),2.)>.5){float y=fract(vW.y/BS+1e-4);m=smoothstep(.72,.10,y+(sn-.5)*1.0);m=max(m,step(.70+y*.22,vnoise(sq*6.3+3.))*smoothstep(.95,.15,y)*.8);}
+ if(!plant&&!leaf&&!flame&&uStain>.01){vec2 sq=abs(N.y)>.5?vW.xz:vec2(vW.x+vW.z,vW.y);float m=0.,sn=bits<511.5?0.:vnoise(sq*.9)*.55+vnoise(sq*2.7)*.3+vnoise(sq*8.)*.15;/* 旁邊沒有泥土就不必算泥痕 */if(mod(floor(bits/512.),2.)>.5){float y=fract(vW.y/BS+1e-4);m=smoothstep(.72,.10,y+(sn-.5)*1.0);m=max(m,step(.70+y*.22,vnoise(sq*6.3+3.))*smoothstep(.95,.15,y)*.8);}
   vec4 eb=mod(floor(bits/vec4(1024.,2048.,4096.,8192.)),2.);vec4 es=eb*smoothstep(vec4(.24),vec4(0.),ed+(sn-.5)*.42);m=max(m,max(max(es.x,es.y),max(es.z,es.w))*.8);mudOn(sq,m*min(uStain,1.3)*(.78+.42*uWet),uWet*vTr.w,alb,rough,metal);
   bool so=id==1.||id==2.||id==15.||id==16.||id==45.||id==96.;gTurb=so?.80:id==7.||id==77.||id==44.?.6:.10+dot(eb,vec4(.24));if(id==7.)gSilt=vec3(.26,.20,.115);else if(id==77.)gSilt=vec3(.25,.11,.05);}
  /* 濕潤與水窪 */
  {bool sol=!plant&&!leaf&&!flame;if(uSnowC>.01&&!flame&&id!=78.&&vTr.w>.5){float sc=smoothstep(.0,.28,uSnowC*1.25-(1.-smoothstep(.45,.9,N.y+(plant?.6:0.)))-vnoise(vW.xz*.9)*.32-(1.-sf.a)*.10);if(plant)sc*=.7;alb=mix(alb,vec3(.80,.85,.92),sc);rough=mix(rough,.72,sc);metal*=1.-sc;n=normalize(mix(n,N+(n-N)*.35,sc));if(sc>.5&&sol)kind=2.;}
   /* 拋光金屬：平坦處磨成鏡面，接縫與鉚釘保留凹凸 */if(metal>.6){float k=uMirror*smoothstep(.75,.25,sf.a);rough=mix(rough,rough*.10,k);n=normalize(mix(n,N,k*.93));}
-  if(!flame&&id!=78.){float wt=max(vTr.w*uWet,soakAt(vW));if(sol)wt=max(wt,(1.-smoothstep(uSea+.15,uSea+1.5+vnoise(vW.xz*.7)*1.4,vW.y))*.9);vec2 wq=abs(N.y)>.6?vec2(0):vec2(abs(N.x)>.5?vW.z:vW.x,vW.y);if(!sol)wq=vec2(0);if(hand){/* 手持物不積水，在水下也不會反射天空 */sol=false;if(vW.y<uSea)wt=min(wt,.3);}wetSurf(wq,vW,N,wt,sf.a,sol?1.:0.,metal,alb,rough,n,micro);}}
- if(!plant&&!leaf){vec3 d1=dFdx(n),d2=dFdy(n);float a2=rough*rough;a2=sqrt(a2*a2+min(.35*(dot(d1,d1)+dot(d2,d2)),.12)*(1.-gPud*.97));rough=sqrt(a2);} /* 鏡面抗鋸齒：法線變化劇烈處提高粗糙度 */
+  if(!flame&&id!=78.){float wt=max(vTr.w*uWet,soakAt(vW));if(sol&&vW.y<uSea+2.95)wt=max(wt,(1.-smoothstep(uSea+.15,uSea+1.5+vnoise(vW.xz*.7)*1.4,vW.y))*.9);vec2 wq=abs(N.y)>.6?vec2(0):vec2(abs(N.x)>.5?vW.z:vW.x,vW.y);if(!sol)wq=vec2(0);if(hand){/* 手持物不積水，在水下也不會反射天空 */sol=false;if(vW.y<uSea)wt=min(wt,.3);}wetSurf(wq,vW,N,wt,sf.a,sol?1.:0.,metal,alb,rough,n,micro);}}
+ if(!plant&&!leaf){vec3 d1=dFdx(n),d2=dFdy(n);float a2=rough*rough;a2=sqrt(a2*a2+min(.5*(dot(d1,d1)+dot(d2,d2)),.20)*(1.-gPud*.97));rough=sqrt(a2);} /* 鏡面抗鋸齒：法線變化劇烈處提高粗糙度 */
  if(uForward>.5){gl_FragColor=vec4(forwardLight(alb,n,vW,vTr.w,em),1.);return;}
  if(hand&&dist<2.4)kind=3.;/* 手持物的深度是壓縮過的，走手部專用光照 */gout(em,n,N,alb,cav,clamp(rough,.035,1.),metal,micro,kind);
 }`});
@@ -208,12 +209,20 @@ uniform sampler2D uScene,uGlR;uniform vec2 uGlS;uniform float uGlOn;varying vec2
 `+GLASS_LIB+`
 void main(){depthCut();vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3 V=-vRel/dist,N=normalize(vN);if(dot(N,V)<0.)N=-N;int st=int(vG.a+.5);GP g=glassPat(st,vG.rgb,vW,N,V);vec4 t=texture(uAtlasC,atl(vUv2));t.rgb*=t.rgb;if(st<3){g.fr=smoothstep(.55,.95,t.a);g.op=t.rgb*(st==1?mix(vec3(1),vG.rgb,.6):vec3(1));}
  vec3 n=g.n,vn=mat3(uView)*N,dn=mat3(uView)*(n-N);vec2 q=clamp(uv+(vnoise(vW.xy*3.+vW.z*3.)-.5)*.0012+vn.xy*.006+dn.xy*g.bend*sat(16./dist+.15),.001,.999);vec3 bg;
- if(g.haze>0.){/* 毛玻璃：把後方景物散開 */bg=vec3(0);float a=ign(gl_FragCoord.xy,3)*6.2831853,R=.030*sat(20./dist+.1);for(int i=0;i<10;i++){float k=float(i),r=sqrt((k+.5)/10.)*R;vec2 o=vec2(cos(a+k*2.39996),sin(a+k*2.39996)*uRes.x/uRes.y)*r;bg+=min(textureLod(uScene,clamp(q+o,.001,.999),0.).rgb,vec3(8.));}bg*=.1;}else bg=texture(uScene,q).rgb;bg*=g.tr;
+ if(g.haze>0.){/* 毛玻璃：把後方景物散開 */bg=vec3(0);float a=ign(gl_FragCoord.xy,3)*6.2831853,R=.030*sat(20./dist+.1);for(int i=0;i<10;i++){float k=float(i),r=sqrt((k+.5)/10.)*R;vec2 o=vec2(cos(a+k*2.39996),sin(a+k*2.39996)*uRes.x/uRes.y)*r;bg+=min(textureLod(uScene,clamp(q+o,.001,.999),0.).rgb,vec3(8.));}bg*=.1;}
+#if GLASS_RT==1
+ else{/* 光追折射：光線在兩個面各偏折一次，再往後追到真正看見的東西；畫面上有的直接取用，被擋住或在畫面外的由光線著色 */
+  vec3 T=refract(-V,n,1./1.5),D=refract(T,N,1.5);if(dot(D,D)<.1)D=-V;D=normalize(mix(-V,D,st==0||st==1?.35:1.));vec3 ex=vRel+T*(BS*(st==7||st==6?.5:.14)),sc;Hit k;bool h=trace((ex+uEye)/BS,D,72.,56,true,k);float tm=h?k.t*BS:420.;vec3 s=project(ex+D*tm);bool ok=s.z>0.&&all(greaterThan(s.xy,vec2(.002)))&&all(lessThan(s.xy,vec2(.998)));
+  if(ok&&linZ(textureLod(gDep,s.xy,0.).r)<linZ(gl_FragCoord.z)+.05)ok=false;if(ok)bg=texture(uScene,s.xy).rgb;else if(h)bg=shadeHit(k,(ex+uEye)/BS+D*k.t,1.,true,.5);else bg=texture(uScene,q).rgb;}
+#else
+ else bg=texture(uScene,q).rgb;
+#endif
+ bg*=g.tr;
  vec3 R=reflect(-V,n);if(dot(R,N)<.02)R=normalize(R+N*(.03-dot(R,N)));float F0=st==8?g.F0*mix(.35,1.,uGlassR):mix(.04,g.F0,uGlassR),F=F0+(1.-F0)*pow(1.-sat(dot(n,V)),5.);
  vec4 ir=uIrrOn>.5?irrSmooth(vW/BS+N*.55):vec4(.5);vec3 rf=sampleSky(R,0.)*min(vec3(1),ir.rgb*2.5);
  /* 反射已先畫進反射圖；取四個相鄰點，只採用同一片玻璃的 */
  if(uGlOn>.5){vec2 h=uv*uGlS-.5,b=floor(h),f=h-b;float z=linZ(gl_FragCoord.z),W=0.;vec3 s=vec3(0);for(int i=0;i<4;i++){vec2 o=vec2(i&1,i>>1);vec4 k=texelFetch(uGlR,ivec2(clamp(b+o,vec2(0),uGlS-1.)),0);vec2 m=mix(1.-f,f,o);float w=(m.x*m.y+.002)*step(abs(k.a-z),.06+z*.03)*step(.01,k.a);s+=k.rgb*w;W+=w;}if(W>.001)rf=s/W;}
  rf*=g.ref;float sh=shadowHard(vW+N*.2),fr=g.fr;vec3 c=mix(bg,rf,F)+min(specBRDF(n,V,uSunDir,vec3(.04),.05)*uSunE*sat(dot(n,uSunDir))*sh,vec3(20.));if(g.haze>0.)c+=vec3(.05)*(ir.rgb+uSunE*sh*.25);
  c=mix(c,g.op*(ir.rgb+uSunE*sh*sat(dot(N,uSunDir))),fr*(st<3?.92:1.));
- gl_FragColor=vec4(mix(c,applyFog(c,uv,vRel),fr*.9+F*(1.-fr)),1.);}`});
+ gl_FragColor=vec4(mix(c,applyFog(c,uv,vRel),fr*.9+F*(1.-fr)),1.);}`},{GLASS_RT:0});
 /* 玻璃貼著水面時稍微往前，兩個面才不會重疊閃爍 */Object.assign(glassMat,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4});

@@ -1,0 +1,15 @@
+1 ICON "../app/desktop/icon.ico"
+1 VERSIONINFO
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040404B0"
+  BEGIN
+   VALUE "FileDescription", "NYANKO WILDS"
+   VALUE "ProductName", "NYANKO WILDS"
+   VALUE "OriginalFilename", "nyanko-dx.exe"
+  END
+ END
+END

@@ -7,7 +7,7 @@ if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_f
 }
 renderer.extensions.get('OES_texture_float_linear');
 renderer.autoClear=false;renderer.outputColorSpace=THREE.LinearSRGBColorSpace;renderer.toneMapping=THREE.NoToneMapping;renderer.info.autoReset=false;
-worldEl.appendChild(renderer.domElement);
+if(dx.on)dx.attach(renderer.domElement);else worldEl.appendChild(renderer.domElement);
 const scene=new THREE.Scene();scene.matrixWorldAutoUpdate=true;
 const transparentScene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,2600);camera.rotation.order='YXZ';
@@ -32,15 +32,15 @@ const palette={1:0x78a84d,2:0x805a3a,3:0x85867d,4:0x805c37,5:0x4d873d,6:0x4a8fa1
  69:0xd6d2c4,70:0x7fa648,71:0x6d5a38,72:0x2f7a2c,73:0x5b3540,74:0xf0a9c4,75:0x7d6e62,76:0x8a9a3c,77:0xb8622f,78:0xff6a1c,79:0x5a2a1c,80:0x805a3a,81:0xdfe9ec,82:0x7fa9dc,83:0xb0632f,84:0xb43a34,85:0xd9cdb6,86:0x5fe0d8,87:0x3a3a3e,88:0x36b96a,89:0x9a68d0,90:0xd23a34,91:0xf0c932,92:0x6a7fe0,93:0x4f8a3c,94:0x8a6a42,95:0xc8413a,96:0x7f6c78,97:0x3f7d33,98:0xb8402e};
 const STYLE={27:'metal',28:'metal',29:'metal',30:'metal',31:'patina',32:'metal',33:'gem',34:'gem',35:'gem',36:'stone',37:'cobble',38:'brick',39:'brick',40:'polished',41:'polished',42:'gem',43:'strata',44:'granular',45:'stone',46:'polished',47:'gem',48:'foliage',49:'wood',50:'wood',51:'wood',52:'wool',53:'wool',54:'wool',55:'books',56:'glow',57:'glow',58:'torch',59:'torch',60:'gem',61:'ore',62:'ore',63:'ore',64:'strata',65:'cobble',69:'strata',71:'strata',73:'strata',75:'strata',77:'granular',79:'cobble',82:'gem',83:'polished',84:'granular',85:'strata',87:'ore',88:'ore',89:'gem',96:'granular'};
 const blockCatalog=Object.fromEntries(Object.entries(STYLE).map(([id,style])=>[id,[names[id],palette[id],style,names[id]]]));
-const inSet=(...ids)=>{const t=new Uint8Array(256);for(const id of ids)t[id]=1;return t;};
+const inSet=(...ids)=>{const t=new Uint8Array(512);for(const id of ids)t[id]=1;return t;};
 const T_LEAF=inSet(5,20,70,72,74,76,81,9),T_PLANT=inSet(22,23,86,90,91,92,93,94,95,97),T_TORCH=inSet(58,59),T_LIQUID=inSet(6,78);
 const T_LOG=inSet(4,69,71,73,75);
 const isFoliage=id=>T_LEAF[id]===1,isPlant=id=>T_PLANT[id]===1,isTorch=id=>T_TORCH[id]===1;
 /** 可穿越的方塊（不參與碰撞） */
 const passable=id=>id===0||T_LIQUID[id]===1||T_TORCH[id]===1||T_PLANT[id]===1||SOFT_B[id]===1;
-const SOFT_B=new Uint8Array(256);/* 02_a_blocks 填入：暖簾、提燈等可穿過的方塊 */
+const SOFT_B=new Uint8Array(512);/* 02_a_blocks 填入：暖簾、提燈等可穿過的方塊 */
 /** 完全遮住相鄰面的方塊 */
-const T_OPAQUE=new Uint8Array(256);for(let i=1;i<=TILE_COUNT;i++)T_OPAQUE[i]=(names[i]&&!isFoliage(i)&&!isPlant(i)&&!isTorch(i)&&!T_LIQUID[i]&&i!==BLOCK.GLASS&&i!==BLOCK.CAMPFIRE&&i!==24)?1:0;
+const T_OPAQUE=new Uint8Array(512);for(let i=1;i<=TILE_COUNT;i++)T_OPAQUE[i]=(names[i]&&!isFoliage(i)&&!isPlant(i)&&!isTorch(i)&&!T_LIQUID[i]&&i!==BLOCK.GLASS&&i!==BLOCK.CAMPFIRE&&i!==24)?1:0;
 T_OPAQUE[BLOCK.LAVA]=0;T_OPAQUE[BLOCK.DOOR]=0;/* 門是薄門板，由 13_doors 繪製 */
 const initialSlots=[BLOCK.GRASS,BLOCK.STONE,BLOCK.LOG,BLOCK.PLANK,BLOCK.GLASS,BLOCK.IRON,BLOCK.GOLD,BLOCK.COPPER,BLOCK.TORCH,BLOCK.WATER];
 const slots=initialSlots.slice();let selected=0;

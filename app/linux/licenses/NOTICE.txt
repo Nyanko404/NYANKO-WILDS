@@ -1,0 +1,14 @@
+Linux（Wine）版附帶的圖形轉換元件。都是官方發行的原始檔案，沒有修改。
+
+DXVK 2.4.1　zlib/libpng 授權，全文見 DXVK-LICENSE.txt
+  檔案：linux/dxvk 的 d3d11.dll、dxgi.dll
+  專案：https://github.com/doitsujin/dxvk
+  原始碼：https://github.com/doitsujin/dxvk/tree/v2.4.1
+
+vkd3d-proton 2.14.1　GNU LGPL 2.1 或更新版本，全文見 vkd3d-proton-LICENSE.LGPL-2.1.txt
+  檔案：linux/vkd3d-proton 的 d3d12.dll、d3d12core.dll
+  專案：https://github.com/HansKristian-Work/vkd3d-proton
+  原始碼：https://github.com/HansKristian-Work/vkd3d-proton/tree/v2.14.1
+  這兩個 DLL 是獨立的檔案，可以換成自己編譯或修改過的版本，啟動腳本會自動安裝。
+
+Wine 沒有隨附，請由系統套件安裝：https://www.winehq.org

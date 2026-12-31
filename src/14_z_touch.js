@@ -54,7 +54,7 @@ bindLook($('tDig'),()=>{mouse.l=true;breakT=0;$('tDig').classList.add('on');},()
  for(const b of $('tmore').children)tapEl(b,()=>{const k=b.dataset.k;if(!['view','torch','zoom'].includes(k))tMore(false);act[k]();});}
 
 /** 每幀更新：短按脈衝、依手上物品改變按鍵文字 */
-const T_ACT={melee:['攻擊','格擋'],gun:['射擊',''],flame:['噴火',''],arc:['放電',''],bow:['拉弓',''],throw:['投擲',''],c4:['投擲','引爆'],mine:['埋設',''],use:['使用',''],hook:['發射','放開'],glide:['','']};
+const T_ACT={melee:['攻擊','格擋'],gun:['射擊',''],flame:['噴火',''],arc:['放電',''],bow:['拉弓',''],throw:['投擲',''],c4:['投擲','引爆'],mine:['埋設',''],use:['使用',''],hook:['發射','放開'],glide:['',''],light:['開關','']};
 function stepTouch(){
  if(!touch.on)return;if(TC.pl&&!--TC.pl)mouse.l=false;if(TC.pr&&!--TC.pr)mouse.r=false;
  const w=armHeld(),id=slots[selected],sv=gameMode==='survival';if(TC.aim&&(!w?.z||!playing())){TC.aim=false;mouse.r=false;}

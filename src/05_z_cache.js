@@ -5,7 +5,7 @@ const AC_DB='nyanko-wilds-cache',acS={db:null,ver:'',hit:'',pend:0,err:'',load:0
 const acKey=(tile,style)=>`${acS.ver}|${tile}|${style==='pixel'?'p':'s'}|${BCOK?'bc':'raw'}`;
 const acReq=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
 const acTx=(mode,...n)=>acS.db.transaction(n,mode);
-function acHash(){let h=2166136261;const s=bakeFS+normalFS+encFS(true)+encFS(false)+JSON.stringify(MATDEF)+JSON.stringify(FAM)+LAYERS;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return(h>>>0).toString(36);}
+function acHash(){let h=2166136261;const s=bakeFS+normalFS+encFS(true)+encFS(false)+JSON.stringify(MATDEF)+JSON.stringify(FAM)+LAYERS+'e'+EMI_IDS;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);return(h>>>0).toString(36);}
 function acOpen(){return acS.open??=(async()=>{if(!('indexedDB' in window)||location.hash==='#dev'&&!window.__cache)throw new Error('不使用快取');acS.ver=acHash();
  const r=indexedDB.open(AC_DB,1);r.onupgradeneeded=()=>{r.result.createObjectStore('layer');r.result.createObjectStore('meta');};
  acS.db=await Promise.race([acReq(r),new Promise((_,no)=>setTimeout(()=>no(new Error('資料庫沒有回應')),2500))]);})();}
@@ -21,8 +21,8 @@ async function acLoad(tile,style,onStep,alive=()=>true){
   for(let n=0;n<ids.length;n++){const d=await Q[n];Q[n]=null;if(next<ids.length)Q.push(get(ids[next++]));if(!alive())throw new Error('已取消');const id=ids[n];let o=0;
    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);
    for(let l=0;l<levels;l++){const s=tile>>l,c=bc?Math.max(1,s/4)**2*16:s*s*4;for(let k=0;k<3;k++){useArr(arr[k]);const b=d.subarray(o,o+=c);if(b.length!==c)throw new Error('第 '+id+' 層長度不符');if(bc)gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,s,s,1,fm[k],b);else gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,s,s,1,gl.RGBA,gl.UNSIGNED_BYTE,b);}}
-   useArr(em);gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,id-1,es,es,1,gl.RGBA,gl.UNSIGNED_BYTE,d.subarray(o,o+=es*es*4));
-   if(isTile(id))icons[id]=iconFrom(d.subarray(o,o+=16384));acS.bytes+=d.length;
+   const eL=EMI_IDS.indexOf(id);if(eL>=0){useArr(em);gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,eL,es,es,1,gl.RGBA,gl.UNSIGNED_BYTE,d.subarray(o,o+=es*es*4));}
+   if(isTile(id))icons[id]=iconFrom(d.subarray(o,o+=16384),id>=T.TL_SQ);acS.bytes+=d.length;
    if(n%8===7||n===ids.length-1){onStep?.((n+1)/ids.length);gl.flush();await wait(0);}}
   useArr(em);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);acS.load=performance.now()-t0;return{color:arr[0],surface:arr[1],normals:arr[2],emissive:em,icons,tile,bc,free:A.free};
  }catch(e){A.free();acS.hit='';if(e.message!=='已取消'){acS.err=e.message;acDrop(key);}throw e;}}

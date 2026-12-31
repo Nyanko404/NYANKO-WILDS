@@ -100,8 +100,15 @@ function renderFluid(){flMesh.visible=fl.n>0&&cfg.fluid>0;if(!flMesh.visible)ret
 function splash(x,y,z,k=1){burstAt(x,y,z,P_SPLASH,Math.round(26*k),6+3*k,.8+k*.3);ripple(x,z,1.2+k*.6,-.35*Math.min(3,k),y);if(cfg.fluid&&k>.6)pour(x,y+.4,z,60*k,3+2*k,5+5*k,.7+k*.4);soak(x,y,z,3+k*2,1);sfx('splash',{x,y,z});}
 /* ───── 手電筒：光束穿過霧氣會看得見 ───── */
 let torchOn=false,torchK=0;const _tq=new THREE.Quaternion();
-function toggleTorch(){torchOn=!torchOn;sfx('click');notify(torchOn?'手電筒開啟':'手電筒關閉');}
-function stepTorch(dt){torchK=mix(torchK,torchOn&&!player.dead&&gameStarted?1:0,1-Math.exp(-dt*22));const p=player.pos,S=U.uSpot.value;if(torchK<.01){S.w=0;return;}_tq.slerp(camera.quaternion,1-Math.exp(-dt*16));if(_tq.angleTo(camera.quaternion)>1)_tq.copy(camera.quaternion);const r=V3(1.1,-.7,-.3).applyQuaternion(camera.quaternion);S.set(p.x+r.x,p.y+player.eye+r.y,p.z+r.z,150);U.uSpotD.value.set(0,0,-1).applyQuaternion(_tq);const k=95*torchK*cfg.torchPower;U.uSpotC.value.set(k,k*.93,k*.80);}
+/* 登山手電筒拿在手上時，滾輪調整聚光：0 最廣、1 最集中。光束越窄越亮也越遠，總光量大致不變 */
+let torchF=.45,torchSv=0;const torchF0=()=>clamp(+cfg.torchFocus||0,0,1),DEG=Math.PI/180;
+const holdLight=()=>armHeld()?.t==='light';
+function torchWheel(d){if(!torchOn||!holdLight())return false;const o=torchF0();cfg.torchFocus=clamp(Math.round((o-d*.0008)*100)/100,0,1);if(cfg.torchFocus!==o){clearTimeout(torchSv);torchSv=setTimeout(saveCfg,600);}return true;}
+function toggleTorch(){torchOn=!torchOn;sfx('click');if(!holdLight())notify(torchOn?'手電筒開啟':'手電筒關閉');}
+function stepTorch(dt){const hl=holdLight();torchF=mix(torchF,torchF0(),1-Math.exp(-dt*12));torchK=mix(torchK,torchOn&&!player.dead&&gameStarted?1:0,1-Math.exp(-dt*22));const p=player.pos,S=U.uSpot.value;if(torchK<.01){S.w=0;torchB.p=0;return;}_tq.slerp(camera.quaternion,1-Math.exp(-dt*16));if(_tq.angleTo(camera.quaternion)>1)_tq.copy(camera.quaternion);const r=V3(1.1,-.7,-.3).applyQuaternion(camera.quaternion);
+ /* 一般手電筒（按鍵開關）固定原本的光束 */let R=150,gain=1;const C=U.uSpotK.value;if(hl){const e=1-torchF,a=(6+44*e*e)*DEG,b=(2.2+22*e*e)*DEG;C.set(Math.cos(a),Math.cos(a*.62),Math.cos(b),Math.cos(b*.38));R=mix(105,270,torchF);gain=clamp(Math.pow((1-Math.cos(20*DEG))/(1-Math.cos(a*.8)),.62),.42,5.5);}else C.set(.885,.955,.965,.995);
+ S.set(p.x+r.x,p.y+player.eye+r.y,p.z+r.z,R);U.uSpotD.value.set(0,0,-1).applyQuaternion(_tq);const k=95*torchK*cfg.torchPower*gain*(hl?1.8:1);U.uSpotC.value.set(k,k*.93,k*.80);
+ if(frameNo%3===0){const h=pick(false,Math.min(R,120)),d=h?h.t:0,q=h?14*torchK*cfg.torchPower*(1-(d/125)**2)*smooth(d,1,7):0,o=camera.position;torchB.p=mix(torchB.p,q,.45);if(h){const m=d*.84;torchB.x=o.x+camDir.x*m;torchB.y=o.y+camDir.y*m;torchB.z=o.z+camDir.z*m;}}}
 /* ───── 放置方塊的彈入過渡 ───── */
 const pops=[];function popBlock(x,y,z,id){if(cfg.blockAnim&&!MODEL[id]&&!isDoor(id)&&!isPlant(id)&&!isTorch(id)&&!T_LIQUID[id]&&pops.length<24)pops.push({x,y,z,id,t:0});}
 function stepPops(dt){for(let i=pops.length-1;i>=0;i--){const p=pops[i];p.t+=dt/.20;if(p.t>=1||getWorldBlock(p.x,p.y,p.z)!==p.id){pops.splice(i,1);continue;}const s=1+.13*Math.pow(1-p.t,2)*Math.cos(p.t*7);if(s>1.002&&!MODEL[p.id])putCube((p.x+.5)*B,(p.y+.5)*B,(p.z+.5)*B,B*s,[0,0,0,1],p.id,0,1,tintOf(p.id,p.x*B,p.z*B));}}

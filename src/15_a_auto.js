@@ -5,7 +5,7 @@ const AUTO_SC=[.667,.58,.5];
 function autoNext(lv,sc,ms,bud,went,maxLv){const r=ms/bud,i=LEVELS.indexOf(lv);if(r>1){if(r>1.6&&i>0)return{lv:LEVELS[i-1],sc,d:-1};if(sc>.5)return{lv,sc:AUTO_SC.find(q=>q<sc-.01)??.5,d:-1};return i>0?{lv:LEVELS[i-1],sc,d:-1}:null;}
  if(r<.38&&went>=0&&i<Math.min(3,maxLv))return{lv:LEVELS[i+1],sc,d:1};return null;}
 /** 連續送出幾幀再等顯示卡做完，取平均；重複三次取中位數 */
-async function autoMeasure(){let t=performance.now();const one=async n=>{const a=performance.now();for(let i=0;i<n;i++){t+=16;frame(t,true);}await gpuIdle();return(performance.now()-a)/n;};await one(1);const f=await one(1);if(f>140)return f;await one(4);const L=[];for(let i=0;i<3;i++)L.push(await one(5));return L.sort((a,b)=>a-b)[1];}
+async function autoMeasure(){let t=performance.now();const one=async n=>{const a=performance.now();for(let i=0;i<n;i++){t+=16;frame(t,true);}await gpuIdle();return(performance.now()-a)/n;};await one(1);/* 剛換設定的頭幾幀含有編譯與建立資源的時間，不能當成實際速度：慢的話多量幾次取最小 */let f=await one(1);for(let i=0;i<4&&f>140;i++)f=Math.min(f,await one(1));if(f>140)return f;await one(4);const L=[];for(let i=0;i<3;i++)L.push(await one(5));return L.sort((a,b)=>a-b)[1];}
 let autoBusy=false;
 async function autoTune(byUser=false,measure=autoMeasure){
  if(autoBusy||stopped)return;autoBusy=true;const el=$('boot'),dynR=dynScale,id=++holdId;holding=true;const log=[];

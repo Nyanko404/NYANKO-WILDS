@@ -8,9 +8,9 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uSkyMap:u(null),uNoise3:u(null),uAtlasC:u(null),uAtlasN:u(null),uAtlasS:u(null),uAtlasE:u(null),uTileTexel:u(1/256),uTexLod:u(0),uNrmK:u(1.5),uPomK:u(.1),uPom:u(16),uPixelStyle:u(0),
  uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
- uTopY:u(MAX_Y),uCave:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
+ uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
  uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
- uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
+ uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uSpotK:u(V4(.885,.955,.965,.995)),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
 const COMMON=`/* 直接看位元判斷 NaN／Inf：Windows 的 HLSL 編譯器會把 isnan() 當成多餘而刪掉 */
 #define EB(x) (floatBitsToUint(x)&0x7fffffffu)
@@ -52,6 +52,28 @@ uniform sampler2D uRip;uniform vec3 uRipO;uniform float uRipY;
 /** 淺水方程水面：回傳 (dh/dx, dh/dz, 泡沫, 曲率) */
 vec4 ripAt(vec3 w){if(abs(w.y-uRipY)>1.6)return vec4(0);vec2 q=(w.xz-uRipO.xy)/uRipO.z;vec2 e=min(q,1.-q);if(min(e.x,e.y)<.004)return vec4(0);vec2 t=1./vec2(textureSize(uRip,0));vec4 c=textureLod(uRip,q,0.);float a=textureLod(uRip,q+vec2(t.x,0),0.).r,b=textureLod(uRip,q-vec2(t.x,0),0.).r,d=textureLod(uRip,q+vec2(0,t.y),0.).r,f=textureLod(uRip,q-vec2(0,t.y),0.).r;float k=smoothstep(.004,.06,min(e.x,e.y)),dx=uRipO.z*t.x;return vec4((a-b)/(2.*dx),(d-f)/(2.*dx),c.a,a+b+d+f-4.*c.r)*k;}
 float caustic(vec2 p,float t){float c=0.;vec2 q=p*.42;for(int i=0;i<3;i++){float k=float(i)*1.7+t*(.8+.2*float(i));q+=vec2(cos(k-q.x)+sin(k+q.y),sin(k-q.y)+cos(k+q.x))*.35;c+=1./length(vec2(p.x*.42/(sin(q.x+k)/.16),p.y*.42/(cos(q.y+k)/.16)));}c=1.17-pow(max(c,.0001)/3.*6.,1.4);return pow(abs(c),7.);}
+`;
+/* ───── 光追擴充：彩色玻璃透光、焦散、次表面散射 ───── */
+const RAY_LIB=`uniform vec3 uGlA,uGlB;uniform vec4 uGlT[16];
+/** 陽光照到 w 之前穿過的彩色玻璃。只在玻璃所在的範圍內逐格走訪，附近沒有彩色玻璃時立刻結束。
+    hp、hn、hs：最靠近的那片玻璃的命中點、法線與編號，用來投影花紋 */
+vec3 sunGlass(vec3 w,out vec3 hp,out vec3 hn,out int hs){hp=vec3(0);hn=vec3(0,1,0);hs=0;vec3 c=vec3(1);if(uGlB.x<=uGlA.x)return c;vec3 o=w/BS,d=uSunDir;d=vec3(abs(d.x)<1e-4?1e-4:d.x,abs(d.y)<1e-4?1e-4:d.y,abs(d.z)<1e-4?1e-4:d.z);
+ vec3 inv=1./d,t0=(uGlA-o)*inv,t1=(uGlB-o)*inv,mn=min(t0,t1),mx=max(t0,t1);float a=max(max(mn.x,mn.y),max(mn.z,0.)),b=min(mx.x,min(mx.y,mx.z));if(b<=a||a>40.)return c;
+ a+=.002;vec3 p=o+d*a,st=sign(d),dl=abs(inv);ivec3 q=ivec3(floor(p)),is=ivec3(st);vec3 tm=(vec3(q)+step(0.,d)-o)*inv,n=mn.x>mn.y&&mn.x>mn.z?vec3(-st.x,0,0):mn.y>mn.z?vec3(0,-st.y,0):vec3(0,0,-st.z);float t=a;
+ for(int i=0;i<44;i++){vec4 v=voxAt(q);if(v.a<.5/255.)break;int g=int(v.r*255.+.5);if(g>0&&g<16){if(hs==0){hs=g;hp=o+d*t;hn=n;}c*=uGlT[g].rgb;if(max(c.r,max(c.g,c.b))<.02)break;}
+  if(tm.x<=tm.y&&tm.x<=tm.z){t=tm.x;tm.x+=dl.x;q.x+=is.x;n=vec3(-st.x,0,0);}else if(tm.y<=tm.z){t=tm.y;tm.y+=dl.y;q.y+=is.y;n=vec3(0,-st.y,0);}else{t=tm.z;tm.z+=dl.z;q.z+=is.z;n=vec3(0,0,-st.z);}
+  if(t>b)break;}
+ return c;}
+vec3 sunGlass(vec3 w){vec3 a,b;int s;return sunGlass(w,a,b,s);}
+/** 水面把平行光聚成的亮紋：q 是光線穿過（或被反射）的水面位置，h 是到受光面的垂直距離；亮度等於光束截面積縮小的倍數 */
+vec2 cauSlope(vec2 p,float t){vec2 s=vec2(0);float a=.05,f=.9;vec2 q=p;for(int i=0;i<3;i++){vec2 d=vec2(cos(float(i)*2.4+.4),sin(float(i)*2.4+.4)),d2=vec2(-d.y,d.x)*.94+d*.34;float g=t*(1.1+float(i)*.45),ph=dot(q,d)*f+g+sin(dot(q,d.yx)*f*.63),p2=dot(q,d2)*f*1.13-g*.8+1.7;s+=(d*cos(ph)+d2*cos(p2)*.8)*a*f;q+=d.yx*sin(ph)*.12;f*=1.55;a*=.56;}return s;}
+vec2 cauMap(vec2 q,vec3 L,float h,bool up){vec2 s=cauSlope(q,uTime)*1.7+ripAt(vec3(q.x,uRipY,q.y)).xy;vec3 n=normalize(vec3(-s.x,1.,-s.y)),D=up?reflect(-L,n):refract(-L,n,.75);return q+D.xz/max(abs(D.y),.15)*h;}
+float cauRay(vec2 p,vec3 L,float h,bool up,out vec2 q){vec3 D=up?vec3(-L.x,L.y,-L.z):refract(-L,vec3(0,1,0),.75);q=p-D.xz/max(abs(D.y),.15)*h;float e=.34+h*.010;vec2 a=cauMap(q,L,h,up);q+=p-a;a=cauMap(q,L,h,up);vec2 u=(cauMap(q+vec2(e,0),L,h,up)-a)/e,v=(cauMap(q+vec2(0,e),L,h,up)-a)/e;return min(1./max(abs(u.x*v.y-u.y*v.x),.14),6.);}
+/** 光穿過樹葉、雪、冰的厚度：沿著陽光方向累計走過的長度，碰到不透光的方塊就是 0 */
+float sssRay(vec3 w,vec3 gn,vec3 L,int kind){vec3 o=(w-gn*.10)/BS,d=vec3(abs(L.x)<1e-4?1e-4:L.x,abs(L.y)<1e-4?1e-4:L.y,abs(L.z)<1e-4?1e-4:L.z),inv=1./d,dl=abs(inv);ivec3 q=ivec3(floor(o)),is=ivec3(sign(d));vec3 tm=(vec3(q)+step(0.,d)-o)*inv;float r0=voxAt(q).r,t=0.,l=0.;
+ for(int i=0;i<12;i++){vec4 v=voxAt(q);float n=min(tm.x,min(tm.y,tm.z));if(v.a<.5/255.){if(abs(v.b*255.-2.)<.5)l+=(n-t)*.62;else if(kind==2&&abs(v.r-r0)<.5/255.)l+=(n-t)*1.25;else return 0.;if(l>4.)return 0.;}
+  t=n;if(tm.x<=tm.y&&tm.x<=tm.z){tm.x+=dl.x;q.x+=is.x;}else if(tm.y<=tm.z){tm.y+=dl.y;q.y+=is.y;}else{tm.z+=dl.z;q.z+=is.z;}}
+ return l<.05?0./* 草葉與花：沒有穿過任何方塊，原本的透光項就夠了 */:exp(-l*(kind==1?1.15:.85));}
 `;
 /* 近似的可磨損焦散改用脊狀雜訊，穩定且不會閃爍 */
 const CAUSTIC=`float caustics(vec2 p){float t=uTime;float a=vnoise(p*.55+vec2(t*.35,t*.2)),b=vnoise(p*.55*mat2(.8,.6,-.6,.8)-vec2(t*.3,-t*.24)+7.);float r=1.-abs(a+b-1.)*2.2;float c=vnoise(p*1.2-t*.4),d=vnoise(p*1.2+t*.35+3.);float s=1.-abs(c+d-1.)*2.4;return pow(sat(r),6.)*2.6+pow(sat(s),5.)*.8;}`;
@@ -135,16 +157,18 @@ vec4 irrAt(ivec3 c){return c.y<(${MIN_Y})||c.y>=${MIN_Y+VH}?vec4(0):texelFetch(u
 /** 輻照度體積：八格手動三線性內插，略過實心格以避免漏光 */
 vec4 irrSmooth(vec3 p){vec3 q=p-.5,b=floor(q),f=q-b;vec4 s=vec4(0);for(int i=0;i<8;i++){ivec3 o=ivec3(i&1,(i>>1)&1,i>>2);vec3 w=mix(1.-f,f,vec3(o));vec4 v=irrAt(ivec3(b)+o);s+=vec4(v.rgb,1.)*(w.x*w.y*w.z+.0005)*step(.5,v.a);}return s.w>0.?vec4(s.rgb/s.w,1.):vec4(0);}
 vec3 sampleSky(vec3 d,float lod);
-vec3 albedoOf(Hit h,vec3 p,float lod){float id=hitTile(h);vec3 a=textureLod(uAtlasC,tileUV(id,faceUV(h.n,sat(p-vec3(h.c)))),lod+uTexLod).rgb;a*=a;if(id==1.||id==5.||id==25.)a*=uTintHere;return a;}
-vec3 emissionOf(Hit h,vec3 alb,bool all){if(h.v.b<2.5/255.)return vec3(0);float id=hitTile(h);if(id==78.)return vec3(5.2,1.25,.12)*(.6+alb.g*2.);if(id==79.)return alb*vec3(3.,1.2,.5);return all?alb*3.2:vec3(0);}
-uniform vec4 uSpot;uniform vec3 uSpotD,uSpotC;
-/** 手電筒：回傳未遮蔽的照度與方向 */
-vec3 spotI(vec3 w,out vec3 d,out float l){d=uSpot.xyz-w;l=length(d);d/=max(l,.001);if(uSpot.w<=0.||l>uSpot.w)return vec3(0);float c=dot(-d,uSpotD);float k=smoothstep(.885,.955,c)*.8+smoothstep(.965,.995,c)*1.1;return uSpotC*k*pow(sat(1.-pow(l/uSpot.w,4.)),2.)/(l*l*.35+3.);}
-vec3 spotAt(vec3 w,vec3 n){vec3 d;float l;vec3 e=spotI(w,d,l);float c=dot(n,d);if(c<=0.||e.r+e.g+e.b<.0004)return vec3(0);return occluded((w+n*.03)/BS,d,max(0.,l/BS-.2),40)?vec3(0):e*c;}
+/* 種類 ≥4 是會染色的瓷磚；貼圖透明度＝染色遮罩 */uniform vec3 uVT[${VT_N}];
+vec3 albedoOf(Hit h,vec3 p,float lod){float id=hitTile(h);vec4 q=textureLod(uAtlasC,tileUV(id,faceUV(h.n,sat(p-vec3(h.c)))),lod+uTexLod);vec3 a=q.rgb*q.rgb;if(id==1.||id==5.||id==25.)a*=uTintHere;int k=int(h.v.b*255.+.5)-4;if(k>=0)a*=mix(vec3(1),uVT[k],sat(q.a*2.-1.));return a;}
+vec3 emissionOf(Hit h,vec3 alb,bool all){if(h.v.b<2.5/255.||h.v.b>3.5/255.)return vec3(0);float id=hitTile(h);if(id==78.)return vec3(5.2,1.25,.12)*(.6+alb.g*2.);if(id==79.)return alb*vec3(3.,1.2,.5);return all?alb*3.2:vec3(0);}
+uniform vec4 uSpot;uniform vec3 uSpotD,uSpotC;uniform vec4 uSpotK;
+/** 手電筒：回傳未遮蔽的照度與方向。uSpotK＝外圈與中心光斑的邊界（餘弦值） */
+#define SPOT_N (40+int(max(0.,uSpot.w-150.)*.3))
+vec3 spotI(vec3 w,out vec3 d,out float l){d=uSpot.xyz-w;l=length(d);d/=max(l,.001);if(uSpot.w<=0.||l>uSpot.w)return vec3(0);float c=dot(-d,uSpotD);if(c<=uSpotK.x)return vec3(0);float k=smoothstep(uSpotK.x,uSpotK.y,c)*.8+smoothstep(uSpotK.z,uSpotK.w,c)*1.1;return uSpotC*k*pow(sat(1.-pow(l/uSpot.w,4.)),2.)/(l*l*.35+3.);}
+vec3 spotAt(vec3 w,vec3 n){vec3 d;float l;vec3 e=spotI(w,d,l);float c=dot(n,d);if(c<=0.||e.r+e.g+e.b<.0004)return vec3(0);return occluded((w+n*.03)/BS,d,max(0.,l/BS-.2),SPOT_N)?vec3(0):e*c;}
 /** 重採樣重要性取樣（RIS）：依未遮蔽貢獻挑一盞燈，只追一條陰影光線 */
 vec3 localAt(vec3 w,vec3 n,float r){vec3 S=spotAt(w,n);float sum=0.,pk=0.;int k=-1;vec3 pe=vec3(0),pd=vec3(0);float pl=0.;
  for(int i=0;i<uLCount;i++){vec3 d=uLPos[i].xyz-w;float l=length(d),R=uLPos[i].w;if(l>R)continue;d/=l;float c=dot(n,d);if(c<=0.)continue;vec3 e=uLCol[i].rgb*c*pow(sat(1.-pow(l/R,4.)),2.)/(l*l+1.);float q=luma(e);if(q<=1e-5)continue;sum+=q;if(r*sum<=q){k=i;pk=q;pe=e;pd=d;pl=l;r=r*sum/q;}else r=(r*sum-q)/max(sum-q,1e-6);}
- if(k<0||occluded((w+n*.02)/BS,pd,max(0.,pl/BS-.75),18))return S;return S+pe*(sum/pk);}
+ if(k<0||occluded((w+n*.02)/BS,pd,max(0.,pl/BS-.75),28))return S;return S+pe*(sum/pk);}
 vec3 shadeHit(Hit h,vec3 p,float lod,bool all,float r){
  vec3 alb=albedoOf(h,p,lod),L=vec3(0);vec3 q=p+h.n*.002;float nl=dot(h.n,uSunDir);
  if(nl>0.&&luma(uSunE)>.001&&!occluded(q,uSunDir,90.,48))L+=uSunE*nl*cloudShadow(p*BS);

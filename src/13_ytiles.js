@@ -1,0 +1,6 @@
+/* ───── 瓷磚的配方：陶土與石英砂燒成素坯，再加上色料；同款式一次做 4 塊 ───── */
+{const K=BLOCK,C=[K.CLAY,2],S=[K.SAND,1,K.RED_SAND],coal=[K.COAL_ORE,1,K.COAL],stone=n=>[K.COBBLE,n,K.STONE],mar=n=>[K.MARBLE,n,K.QUARTZ],gold=[K.GOLD_ORE,1,K.GOLD],silv=[K.IRON,1,K.IRON_ORE],blue=[K.HYDRANGEA,1,K.LAPIS],red=[K.POPPY,1,K.LILY],yel=[K.DANDELION,1],grn=[K.LEAF,1,K.JUNGLE_LEAF,K.BIRCH_LEAF],pink=[K.PETALS,1,K.CHERRY_LEAF],mud=[K.DIRT,1];
+ const dye={WHITE:0,CELADON:grn,INDIGO:blue,EMERALD:grn,WINE:red,MUSTARD:yel,INK:coal,SENTO_W:0,SENTO_A:blue,SENTO_N:blue,HEX_W:0,HEX_G:coal,HEX_C:grn,SCALE_T:blue,SCALE_P:pink,SCALE_G:grn,SUB_W:0,SUB_G:grn,SUB_K:coal,HERR_W:0,HERR_R:mud,HERR_K:coal,ASA_B:blue,ASA_R:red,ICHI_B:blue,ICHI_G:grn,ICHI_P:pink,SHIP_B:blue,SHIP_M:grn,AZUL:blue,ZELL:yel,MOSA:red,COTTA:mud,GATO:coal};
+ const q=[];for(const k in dye)q.push([K['TL_'+k],4,C,S,...(dye[k]?[dye[k]]:[])]);
+ q.push([K.TL_CHECK,4,mar(2),[K.BLACK_MARBLE,2,K.DEEP_BRICKS]],[K.TL_MARB_W,4,mar(4)],[K.TL_MARB_G,4,mar(4),grn],[K.TL_MARB_R,4,mar(4),red],[K.TL_TERR_W,4,stone(3),mar(1)],[K.TL_TERR_P,4,stone(3),mar(1),pink],[K.TL_TERR_G,4,stone(4),S],[K.TL_GOLD,4,C,S,gold],[K.TL_SILVER,4,C,S,silv],[K.TL_ANTQ,4,C,stone(1)],[K.TL_ANTQ_R,4,C,mud],[K.TL_NAMAKO,4,[K.KAWARA,1],[K.PLASTER,1],C]);
+ for(const [o,n,...i] of q)RECIPES.push({k:'n'+o,in:i,out:[o,n],t:1});}

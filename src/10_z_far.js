@@ -14,7 +14,7 @@ const farMat=mat({uniforms:{uAtlasC:blockMat.uniforms.uAtlasC,uMask:u(farMask)},
  vec3 a;float r=.92,k=0.,cv=mix(1.,.62,vI.z);
  /* 材質與近景同一張，靠 mipmap 自然變平 */vec3 q=mod(vW,${CHUNK}.)/BS,an=abs(n);vec2 uv=an.y>.5?q.xz:an.x>.5?q.zy:q.xy;vec3 g=vW/BS;vec2 gu=an.y>.5?g.xz:an.x>.5?g.zy:g.xy;vec2 d1=dFdx(gu),d2=dFdy(gu);
  bool lf=${[...new Set(Object.keys(names).map(Number).filter(i=>isFoliage(i)).map(i=>TILE_OF[i]))].map(i=>`id==${i}.`).join('||')};if(lf){d1*=2.;d2*=2.;}
- vec3 c=textureGrad(uAtlasC,vec3(uv,id-1.),d1,d2).rgb;a=c*c*vT*1.9922;vec3 e=vec3(0);if(id==${TILE_OF[BLOCK.LAVA]}.)e=vec3(2.6,.55,.04);
+ vec4 c=textureGrad(uAtlasC,vec3(uv,id-1.),d1,d2);a=c.rgb*c.rgb*(id>${T.TL_SQ-.5}?mix(vec3(1),vT*1.9922,sat(c.a*2.-1.)):vT*1.9922);vec3 e=vec3(0);if(id==${TILE_OF[BLOCK.LAVA]}.)e=vec3(2.6,.55,.04);
  if(lf){k=1.;a*=.72;n=normalize(n+vec3(0,.6,0));}gout(e,n,n,a*mix(1.,.8,vI.z),cv,r,0.,1.,k);}`});
 /* 遠海：和近海用同一支水面著色器（折射、吸收、反射一致），只是沒有起伏的頂點 */
 const farWater=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,uMask:u(farMask)},vs:`attribute vec4 fp;uniform sampler2D uMask;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;void main(){vec3 o=modelMatrix[3].xyz,w=vec3(fp.x*4.+o.x,${((SEA+.9)*B).toFixed(3)},fp.y*4.+o.z);int k=int(fp.z+.5);vW=w;vFlat=w.y;vRel=w-uEye;vN=vec3(0,1,0);vWt=0.;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
@@ -42,8 +42,8 @@ class FarGeo{
   let a=1e9,b=-1e9;for(let i=1;i<P.length;i+=4){if(P[i]<a)a=P[i];if(P[i]>b)b=P[i];}g.userData.y=[a/8,b/8];return g;}
 }
 const farG=new FarGeo(),FNC=66,FYO=-12,FHT=MAX_Y-FYO+1;let farD=null;
-const FAR_SKIP=new Uint8Array(256);for(let i=0;i<256;i++)FAR_SKIP[i]=!i||T_PLANT[i]||T_TORCH[i]||i===BLOCK.PETALS||i===BLOCK.VINE?1:0;
-const farTint=b=>{const q=b.tintRGB;return Math.min(255,q[0]*128/120)&252|(Math.min(255,q[1]*128/168)&252)<<8|(Math.min(255,q[2]*128/75)&252)<<16;},T_W=0x808080;
+const FAR_SKIP=new Uint8Array(512);for(let i=0;i<512;i++)FAR_SKIP[i]=!i||T_PLANT[i]||T_TORCH[i]||i===BLOCK.PETALS||i===BLOCK.VINE?1:0;
+const farTint=b=>{const q=b.tintRGB;return Math.min(255,q[0]*128/120)&252|(Math.min(255,q[1]*128/168)&252)<<8|(Math.min(255,q[2]*128/75)&252)<<16;},T_W=0x808080,T_T=BTINT.map(q=>q[0]|q[1]<<8|q[2]<<16);
 /** 把樹、村莊、地標、路邊小景與玩家的改動放進 map（和 populateGen 相同的順序） */
 function* farPlace(x0,z0,x1,z1,map){const put=(x,y,z,t)=>map.set(x,y,z,t),lo=v=>Math.floor((v-6)/TREE_CELL),hi=v=>Math.floor((v+6)/TREE_CELL);let t=performance.now();const tick=()=>performance.now()-t>.6;
  /* 先把建築的位置與地基高度分批算好（結果會快取），後面放置時就不會一次卡太久 */
@@ -66,7 +66,7 @@ function* farTile0(X0,Z0){const x0=X0-1,z0=Z0-1,D=farD??new Uint16Array(FNC*FNC*
  for(let j=1;j<FNC-1;j++){rE.fill(-1);for(let i=1;i<FNC-1;i++){const o=j*FNC+i,q=o*FHT-FYO,x=x0+i,z=z0+j,cw=(i-1>>4)<<3|(j-1>>4)<<7,lx=i-1,lz=j-1;let lo=Math.min(H[o],Lo[o]);for(const d of nb)lo=Math.min(lo,H[o+d]+1,Lo[o+d]);lo=Math.max(FYO+1,lo);const last=[-1,-1,-1,-1],lk=[0,0,0,0],ly=[-9,-9,-9,-9];
    for(let y=lo;y<=M[o];y++){let id=D[q+y];if(!id||id===BLOCK.WATER)continue;if(id===SOLID)id=groundLayer(x,y,z,H[o],Bi[o]);if(FAR_SKIP[id])continue;const sh=y<M[o]?1:0;
     if(MODEL[id]){for(const e of modelOf(id,at,x,y,z).q){if(e.b>=0){const n=FACES[e.b].d,a=at(x+n[0],y+n[1],z+n[2]);if(T_OPAQUE[a])continue;}const n=e.n[0],f=n[1]>.95?0:n[0]>.95?1:n[0]<-.95?2:n[2]>.95?3:n[2]<-.95?4:n[1]<-.95?5:6;G.room();for(let k=0;k<4;k++){const p=e.p[k];G.v((lx+p[0])*32,(y+p[1])*32,(lz+p[2])*32,cw|f|sh<<11,e.c[0]|e.c[1]<<8|e.c[2]<<16,e.t);}}continue;}
-    const leaf=isFoliage(id),open=v=>v!==SOLID&&!T_OPAQUE[v]&&v!==id&&!(leaf&&isFoliage(v)),tl=l=>TINTED[l]?Tn[o]:T_W;
+    const leaf=isFoliage(id),open=v=>v!==SOLID&&!T_OPAQUE[v]&&v!==id&&!(leaf&&isFoliage(v)),tl=l=>TINTED[l]?Tn[o]:T_T[id]??T_W;
     if(y===MAX_Y||open(D[q+y+1])){const l=faceTile(id,FACE_Y),c=tl(l),yi=y-FYO,w=cw|sh<<11,key=l|c<<8^w;/* 同一排相同的頂面併成一長條 */
      if(rE[yi]===lx&&RK[yi]===key&&G.p[rQ[yi]*4+3]===w){const s=rQ[yi]*4;G.p[s+4]+=32;G.p[s+8]+=32;}else rQ[yi]=G.box(0,lx,y,lz,lx+1,y+1,lz+1,w,c,l);rE[yi]=lx+1;RK[yi]=key;}
     if(y>H[o]&&open(D[q+y-1])){const l=faceTile(id,[0,-1,0]);G.box(5,lx,y,lz,lx+1,y+1,lz+1,cw|1<<11,tl(l),l);}
@@ -75,17 +75,17 @@ function* farTile0(X0,Z0){const x0=X0-1,z0=Z0-1,D=farD??new Uint16Array(FNC*FNC*
    }if(performance.now()-t>.6){yield;t=performance.now();}}
  const W=new Uint8Array(FNC*FNC);for(let o=0;o<FNC*FNC;o++)W[o]=D[o*FHT-FYO+SEA]===BLOCK.WATER?1:0;farD=D;yield;const g=yield* G.build();g.userData.sea=farSea(W,FNC,1);return g;}
 /** 第 1、2 級：高度場加一層上方物件。C＝每格幾個方塊 */
-function* farTileN(X0,Z0,C){const N=FNC,x0=X0-C,z0=Z0-C,H=new Int16Array(N*N),I=new Uint8Array(N*N),S=new Uint8Array(N*N),T=new Int32Array(N*N),Hi=new Int16Array(N*N).fill(-99),Lw=new Int16Array(N*N).fill(999),Ui=new Uint8Array(N*N),Ls=new Uint8Array(N*N),Bm=new Uint16Array(N*N),W=new Uint8Array(N*N);let t=performance.now();
+function* farTileN(X0,Z0,C){const N=FNC,x0=X0-C,z0=Z0-C,H=new Int16Array(N*N),I=new Uint16Array(N*N),S=new Uint8Array(N*N),T=new Int32Array(N*N),Hi=new Int16Array(N*N).fill(-99),Lw=new Int16Array(N*N).fill(999),Ui=new Uint16Array(N*N),Ls=new Uint16Array(N*N),Bm=new Uint16Array(N*N),W=new Uint8Array(N*N);let t=performance.now();
  for(let j=0,o=0;j<N;j++)for(let i=0;i<N;i++,o++){const x=x0+i*C+(C>>1),z=z0+j*C+(C>>1),c=computeColumn(x,z),b=BIOMES[c.b];T[o]=farTint(b);if(c.h<SEA&&b.cold){H[o]=SEA+1;I[o]=S[o]=BLOCK.ICE;}else{if(c.h<SEA){W[o]=1;c.h=Math.max(c.h,FYO+2);}H[o]=c.h+1;I[o]=c.l?BLOCK.LAVA:topBlock(x,z,c);S[o]=b.under;}if((i&7)===7&&performance.now()-t>.6){yield;t=performance.now();}}
  yield* farPlace(x0,z0,x0+N*C-1,z0+N*C-1,{get:()=>0,x0,z0,set(x,y,z,v){if(FAR_SKIP[v])return;const a=x-x0,b=z-z0;if(a<0||b<0)return;const i=a/C|0,j=b/C|0;if(i>=N||j>=N)return;const o=j*N+i;if(y<H[o]){if(y===H[o]-1&&a%C===C>>1&&b%C===C>>1)I[o]=v;return;}Bm[o]|=1<<(b%C*4+a%C);if(y>=Hi[o]){Hi[o]=y+1;Ui[o]=v;}if(y<Lw[o]){Lw[o]=y;Ls[o]=v;}}});
  /* 細柱子在粗格子裡會變成大方塊，佔的面積太小就不畫 */if(C===4)for(let o=0;o<N*N;o++){let b=Bm[o],n=0;while(b){n+=b&1;b>>=1;}if(n<4)Hi[o]=-99;}
  const G=farG;G.n=0;const nb=[1,-1,N,-N],cpc=CS/C;t=performance.now();
- for(let j=1;j<N-1;j++){let rq=-1,rk=0,re=-1;for(let i=1;i<N-1;i++){const o=j*N+i,lx=(i-1)*C,lz=(j-1)*C,cw=((i-1)/cpc|0)<<3|((j-1)/cpc|0)<<7,h=H[o],has=Hi[o]>h,lw=has?Math.max(h,Lw[o]):0,tl=l=>TINTED[l]?T[o]:T_W;
-   if(!(has&&lw===h)){const l=faceTile(I[o],FACE_Y),c=tl(l),w=cw|(has?1<<11:0),k=l|c<<8^w^h<<20;if(re===i&&rk===k&&G.p[rq*4+3]===w&&G.p[rq*4+1]===h*32){G.p[rq*4+4]+=C*32;G.p[rq*4+8]+=C*32;}else rq=G.box(0,lx,h-1,lz,lx+C,h,lz+C,w,c,l);re=i+1;rk=k;}
+ for(let j=1;j<N-1;j++){let rq=-1,rk=0,re=-1;for(let i=1;i<N-1;i++){const o=j*N+i,lx=(i-1)*C,lz=(j-1)*C,cw=((i-1)/cpc|0)<<3|((j-1)/cpc|0)<<7,h=H[o],has=Hi[o]>h,lw=has?Math.max(h,Lw[o]):0,tl=(l,b)=>TINTED[l]?T[o]:T_T[b]??T_W;
+   if(!(has&&lw===h)){const l=faceTile(I[o],FACE_Y),c=tl(l,I[o]),w=cw|(has?1<<11:0),k=l|c<<8^w^h<<20;if(re===i&&rk===k&&G.p[rq*4+3]===w&&G.p[rq*4+1]===h*32){G.p[rq*4+4]+=C*32;G.p[rq*4+8]+=C*32;}else rq=G.box(0,lx,h-1,lz,lx+C,h,lz+C,w,c,l);re=i+1;rk=k;}
    for(let d=0;d<4;d++){const p=o+nb[d],edge=d===0?i===N-2:d===1?i===1:d===2?j===N-2:j===1;/* 不同級相鄰時高度可能對不上，邊緣往下多墊一段 */const q=edge?Math.min(H[p],h-C*2):H[p];
     if(q<h){const l=faceTile(S[o],FACE_X);G.box(d+1,lx,q,lz,lx+C,h,lz+C,cw,tl(l),l);}
-    if(has){const ph=Hi[p]>H[p],a=ph?Math.max(H[p],Lw[p]):0,b=ph?Hi[p]:0,l=faceTile(Ui[o],FACE_X),c=tl(l),Y=Hi[o];if(!ph||a>=Y||b<=lw){G.box(d+1,lx,lw,lz,lx+C,Y,lz+C,cw,c,l);}else{if(b<Y)G.box(d+1,lx,b,lz,lx+C,Y,lz+C,cw,c,l);if(a>lw)G.box(d+1,lx,lw,lz,lx+C,a,lz+C,cw,c,l);}}}
-   if(has){const l=faceTile(Ui[o],FACE_Y);G.box(0,lx,Hi[o]-1,lz,lx+C,Hi[o],lz+C,cw,tl(l),l);if(lw>h){const m=faceTile(Ls[o],FACE_X);G.box(5,lx,lw,lz,lx+C,lw+1,lz+C,cw|1<<11,tl(m),m);}}}
+    if(has){const ph=Hi[p]>H[p],a=ph?Math.max(H[p],Lw[p]):0,b=ph?Hi[p]:0,l=faceTile(Ui[o],FACE_X),c=tl(l,Ui[o]),Y=Hi[o];if(!ph||a>=Y||b<=lw){G.box(d+1,lx,lw,lz,lx+C,Y,lz+C,cw,c,l);}else{if(b<Y)G.box(d+1,lx,b,lz,lx+C,Y,lz+C,cw,c,l);if(a>lw)G.box(d+1,lx,lw,lz,lx+C,a,lz+C,cw,c,l);}}}
+   if(has){const l=faceTile(Ui[o],FACE_Y);G.box(0,lx,Hi[o]-1,lz,lx+C,Hi[o],lz+C,cw,tl(l,Ui[o]),l);if(lw>h){const m=faceTile(Ls[o],FACE_X);G.box(5,lx,lw,lz,lx+C,lw+1,lz+C,cw|1<<11,tl(m,Ls[o]),m);}}}
   if(performance.now()-t>.6){yield;t=performance.now();}}
  yield;const g=yield* G.build();for(let o=0;o<N*N;o++)if(Hi[o]>SEA&&Lw[o]<=SEA)W[o]=0;g.userData.sea=farSea(W,N,C);return g;}
 /* ── 選擇與快取 ── */
