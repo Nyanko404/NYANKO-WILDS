@@ -1,20 +1,20 @@
 /* ═════ 光追助手：網頁碰不到顯示卡的光追核心，改由本機小程式代為計算，再把體素輻照度傳回來 ═════
    只連 127.0.0.1；沒有執行小程式時完全不影響遊戲，繼續用著色器計算。 */
-const RTX={ws:null,ok:false,name:'',hw:false,busy:false,sent:0,last:0,rtt:0,ms:0,rays:0,n:0,tryAt:0,wait:2e3,cols:new Set(),recv:[],pal:'',palAt:0,env:null,mask:new Int32Array(48),
- t:new Float64Array(16*16*6),pbo:null,sync:null,buf:new Float32Array(48*16*4),envAt:0,msg:'未啟動'};
+const RTX={ws:null,ok:false,name:'',hw:false,busy:false,sent:0,last:0,rtt:0,ms:0,rays:0,n:0,tryAt:0,wait:2e3,cols:new Set(),recv:[],pal:'',palAt:0,env:null,mask:new Int32Array(VH/2),
+ t:new Float64Array(16*VH),pbo:null,sync:null,buf:new Float32Array(48*16*4),envAt:0,msg:'未啟動'};
 const rtEnvRT=mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF}),rtEnvPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+`uniform vec3 uC;void main(){vec2 g=gl_FragCoord.xy;if(g.x<32.){gl_FragColor=vec4(textureLod(uSkyMap,g/vec2(32.,16.),3.).rgb,1.);return;}vec3 w=vec3(uC.x+(g.x-40.)*32.,uC.y,uC.z+(g.y-8.)*32.);gl_FragColor=vec4(cloudShadow(w));}`,{uC:u(V3())});rtEnvRT.setSize(48,16);
 /** 自動模式只在本機檔案或本機網址嘗試，公開網站不會主動去連使用者的電腦 */
 const rtWanted=()=>cfg.rtHelper==='on'||cfg.rtHelper==='auto'&&(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname));
 function rtStop(m){const w=RTX.ws;RTX.ws=null;RTX.ok=RTX.busy=false;RTX.recv.length=0;RTX.cols.clear();RTX.t.fill(0);RTX.mask.fill(0);RTX.msg=m;if(w){w.onopen=w.onclose=w.onmessage=w.onerror=null;try{w.close();}catch{}}}
 function rtConnect(now){RTX.tryAt=now;let w;try{w=new WebSocket('ws://127.0.0.1:47811');}catch{RTX.msg='瀏覽器不允許連線';return;}
  RTX.ws=w;RTX.msg='尋找中';w.binaryType='arraybuffer';w.onclose=w.onerror=()=>{const had=RTX.ok;rtStop('沒有偵測到，使用著色器光追');RTX.tryAt=performance.now();if(had){RTX.wait=2e3;notify('光追助手已離線，改用著色器計算');}else RTX.wait=Math.min(6e4,RTX.wait*2);};
- w.onmessage=e=>{if(typeof e.data==='string'){let j;try{j=JSON.parse(e.data);}catch{return;}if(j.v!==1){rtStop('版本不符，請更新光追助手');RTX.wait=1e9;return;}RTX.ok=true;RTX.wait=2e3;RTX.name=String(j.name).slice(0,60);RTX.hw=!!j.hw;RTX.pal='';RTX.msg='已連線';for(const c of chunks.values())if(c.blocks)RTX.cols.add(chunkKey(c.cx,c.cz));notify('已啟用光追核心：'+RTX.name);return;}
+ w.onmessage=e=>{if(typeof e.data==='string'){let j;try{j=JSON.parse(e.data);}catch{return;}if(j.v!==2){rtStop('版本不符，請更新光追助手');RTX.wait=1e9;return;}RTX.ok=true;RTX.wait=2e3;RTX.name=String(j.name).slice(0,60);RTX.hw=!!j.hw;RTX.pal='';RTX.msg='已連線';for(const c of chunks.values())if(c.blocks)RTX.cols.add(chunkKey(c.cx,c.cz));notify('已啟用光追核心：'+RTX.name);return;}
   const d=new DataView(e.data);RTX.busy=false;RTX.rtt=mix(RTX.rtt||20,performance.now()-RTX.sent,.1);if(d.byteLength<16||d.getUint32(0,true)!==2)return;const n=d.getUint32(4,true);if(n>16||d.byteLength!==16+n*(12+32768))return;RTX.ms=mix(RTX.ms||5,d.getFloat32(8,true),.1);RTX.rays=d.getFloat32(12,true);RTX.n+=n;
   for(let i=0;i<n;i++)RTX.recv.push(d.getInt32(16+i*12,true),d.getInt32(20+i*12,true),d.getInt32(24+i*12,true),new Uint16Array(e.data,16+n*12+i*32768,16384));};}
 /** 體素有變動時由上傳流程呼叫（cx、cz 為 0～15 的環狀座標） */
 function rtColumn(cx,cz){if(!RTX.ok)return;const px=Math.floor(camera.position.x/CHUNK),pz=Math.floor(camera.position.z/CHUNK),x=px+((cx-px+8)&15)-8,z=pz+((cz-pz+8)&15)-8;RTX.cols.add(chunkKey(x,z));}
 /** 整欄重新產生時，舊的輻照度作廢 */
-function rtInvalidate(cx,cz){for(let y=0;y<6;y++)RTX.t[y*256+cz*16+cx]=0;}
+function rtInvalidate(cx,cz){for(let y=0;y<VH>>4;y++)RTX.t[y*256+cz*16+cx]=0;}
 function rtPalette(){const A=new Float32Array(1+256*16),avg=[],av=id=>avg[id]??=(()=>{const c=atlasRT.icons[id];if(!c)return[.5,.5,.5];const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let r=0,g=0,b=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i+3]>127){r+=p[i];g+=p[i+1];b+=p[i+2];n++;}const k=1/255/Math.max(1,n);return[r*k,g*k,b*k];})();
  const tint=U.uTintHere.value;for(let t=1;t<256;t++){const st=t===255?[3,3]:[sideTile[t],topTile[t]];for(let s=0;s<2;s++){const id=st[s];if(!id)continue;const c=av(id),o=1+t*16+s*4,q=id===1||id===5||id===25;const a=c.map((v,i)=>v*v*(q?[tint.x??tint.r,tint.y??tint.g,tint.z??tint.b][i]:1));A.set(a,o);if(voxKind[t]===3)A.set(id===78?[5.2,1.25,.12].map(v=>v*(.6+a[1]*2)):id===79?[a[0]*3,a[1]*1.2,a[2]*.5]:[0,0,0],o+8);}}
  new Int32Array(A.buffer)[0]=1;return A;}
@@ -37,10 +37,10 @@ function rtStep(){const now=performance.now();if(!rtWanted()||cfg.gi==='lpv'&&cf
  if(!RTX.pal)return;let n=0;for(const k of RTX.cols){RTX.cols.delete(k);const c=chunks.get(k);if(!c||voxDirty.get((c.cx&15)*16+(c.cz&15))===1)continue;rtColI[0]=2;rtColI[1]=c.cx;rtColI[2]=c.cz;for(let z=0;z<CS;z++){const m=mi(c.cx*CS,0,c.cz*CS+z);rtCol.set(voxMirror.subarray(m,m+CS*VH),12+z*CS*VH);}RTX.ws.send(rtCol);if(++n>=6)break;}
  rtEnv(now);if(!RTX.busy&&RTX.env&&now-RTX.last>45)rtRequest(now);
  /* 收到的區塊每幀最多上傳 6 個，避免頓一下 */
- if(RTX.recv.length){const t=renderer.properties.get(irrVol.texture).__webglTexture,px=camera.position.x/64,pz=camera.position.z/64;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(gl.TEXTURE_3D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,0);
-  for(let i=0;i<6&&RTX.recv.length;i++){const [x,y,z,d]=RTX.recv.splice(0,4);if(Math.abs(x+.5-px)>7||Math.abs(z+.5-pz)>7||y<0||y>5)continue;const a=x&15,b=z&15;gl.texSubImage3D(gl.TEXTURE_3D,0,a*16,b*16,y*16,16,16,16,gl.RGBA,gl.HALF_FLOAT,d);RTX.t[y*256+b*16+a]=now;}}
+ if(!irrFull)RTX.recv.length=0;else if(RTX.recv.length){const t=renderer.properties.get(irrVol.texture).__webglTexture,px=camera.position.x/64,pz=camera.position.z/64;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(gl.TEXTURE_3D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,0);
+  for(let i=0;i<6&&RTX.recv.length;i++){const [x,y,z,d]=RTX.recv.splice(0,4);if(Math.abs(x+.5-px)>7||Math.abs(z+.5-pz)>7||y<0||y>=VH>>4)continue;const a=x&15,b=z&15;gl.texSubImage3D(gl.TEXTURE_3D,0,a*16,b*16,y*16,16,16,16,gl.RGBA,gl.HALF_FLOAT,d);RTX.t[y*256+b*16+a]=now;}}
  /* 剛由助手算過的區塊，著色器就不再重算 */
- const M=RTX.mask;for(let i=0;i<48;i++){let m=0;for(let j=0;j<32;j++)if(now-RTX.t[i*32+j]<4e3)m|=1<<j;M[i]=m;}
+ const M=RTX.mask;for(let i=0;i<VH>>1;i++){let m=0;for(let j=0;j<32;j++)if(now-RTX.t[i*32+j]<4e3)m|=1<<j;M[i]=m;}
 }
 irrPass.uniforms.uRtM.value=RTX.mask;
 const rtInfo=()=>RTX.ok?`${RTX.name}${RTX.hw?'':'（軟體模擬）'}　每批 ${RTX.ms.toFixed(1)} ms`:RTX.msg;

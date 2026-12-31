@@ -3,7 +3,7 @@
 use std::{collections::HashMap, io::ErrorKind, net::{TcpListener, TcpStream}, time::{Duration, Instant}};
 use tungstenite::{handshake::server::{ErrorResponse, Request, Response}, protocol::WebSocketConfig, Error, Message, WebSocket};
 
-const VH: usize = 96;
+const VH: usize = 256;
 const PORT: u16 = 47811;
 const COL: usize = 16 * 16 * VH;
 const MAXB: usize = 16; // 一次最多計算幾個 16³ 區塊
@@ -12,7 +12,7 @@ const NEAR: i32 = 6; // 加速結構涵蓋的半徑（以 16 格為單位）
 fn i32_at(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
 fn f32_at(b: &[u8], o: usize) -> f32 { f32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
 
-/// 一個 16×16×96 柱：方塊編號、三角形數與底層加速結構
+/// 一個 16×16×256 柱：方塊編號、三角形數與底層加速結構
 struct Column { ids: Vec<u8>, blas: Option<wgpu::Blas>, dirty: bool }
 
 /// 合併同一平面的外露面；依軸向分三組，著色器由組別得知法線
@@ -152,7 +152,7 @@ impl<'a> World<'a> {
     }
 }
 
-fn allowed(o: &str) -> bool { let l = |p: &str| o.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with(':')); o == "null" || o == "file://" || o == "https://nyanko404.github.io" || l("http://localhost") || l("http://127.0.0.1") }
+fn allowed(o: &str) -> bool { let l = |p: &str| o.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with(':')); o == "null" || o == "file://" || o == "app://game" || o == "https://nyanko404.github.io" || l("http://localhost") || l("http://127.0.0.1") }
 
 #[allow(clippy::result_large_err)]
 fn accept(s: TcpStream) -> Option<WebSocket<TcpStream>> {
@@ -170,7 +170,7 @@ fn accept(s: TcpStream) -> Option<WebSocket<TcpStream>> {
 fn serve(g: &Gpu, l: &TcpListener, mut ws: WebSocket<TcpStream>) -> Option<TcpStream> {
     let mut w = World::new(g); println!("遊戲已連線");
     let esc: String = g.name.chars().filter(|c| *c != '"' && *c != '\\' && !c.is_control()).collect();
-    if ws.send(Message::text(format!(r#"{{"v":1,"name":"{esc}","api":"{}","hw":{}}}"#, g.backend, g.hw))).is_err() { return None; }
+    if ws.send(Message::text(format!(r#"{{"v":2,"name":"{esc}","api":"{}","hw":{}}}"#, g.backend, g.hw))).is_err() { return None; }
     loop {
         if let Ok((s, _)) = l.accept() { return Some(s); } // 新分頁接手
         let m = match ws.read() { Ok(m) => m, Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue, Err(_) => break };
@@ -191,7 +191,9 @@ fn main() {
     #[cfg(windows)] { #[link(name = "kernel32")] extern "system" { fn SetConsoleOutputCP(c: u32) -> i32; } unsafe { SetConsoleOutputCP(65001); } }
     let a: Vec<String> = std::env::args().skip(1).collect(); let has = |k: &str| a.iter().any(|v| v == k);
     println!("喵境荒野 光追助手 {}", env!("CARGO_PKG_VERSION"));
-    let hold = |m: &str| -> ! { println!("{m}"); if cfg!(windows) { println!("按 Enter 關閉"); let _ = std::io::stdin().read_line(&mut String::new()); } std::process::exit(1) };
+    // 由電腦版遊戲啟動：遊戲結束（標準輸入關閉）就跟著結束
+    let child = has("--child"); if child { std::thread::spawn(|| { let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink()); std::process::exit(0); }); }
+    let hold = |m: &str| -> ! { println!("{m}"); if cfg!(windows) && !child { println!("按 Enter 關閉"); let _ = std::io::stdin().read_line(&mut String::new()); } std::process::exit(1) };
     let l = match TcpListener::bind(("127.0.0.1", PORT)) { Ok(l) => l, Err(_) => hold("光追助手已經在執行，或連接埠 47811 被其他程式占用") };
     let g = match gpu(has("--any-gpu"), has("--list")) { Ok(g) => g, Err(e) => hold(&format!("{e}\n遊戲仍可照常遊玩，會改用著色器計算光線追蹤。")) };
     println!("使用 {}（{}），等待遊戲連線。關閉這個視窗就會停止。", g.name, g.backend);

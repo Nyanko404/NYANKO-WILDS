@@ -6,8 +6,11 @@ const WIND_VS=`
 uniform float uTime,uGust;uniform vec2 uWind;uniform vec3 uPlayer;
 vec3 windOffset(vec3 w,float amt){float g=sin(dot(w.xz,uWind)*.09-uTime*1.7)*.5+.5;float f=sin(uTime*3.1+w.x*.9+w.z*1.3)*.5+sin(uTime*5.3+w.x*2.1-w.z*1.7)*.25;return vec3(uWind.x*(g*.55+f*.22),-.05*g,uWind.y*(g*.55+f*.22))*amt*uGust;}
 `;
+/* 深度預繪與上色必須算出同一個位置：一律先減去鏡頭座標再投影。
+   若先乘世界座標，離原點越遠捨入誤差越大，上色會誤判被擋住而破洞 */
 /* 群體繪製：aPart 為 0 時是一般物件，否則從貼圖讀部位矩陣（k＝0 目前、3 上一幀） */
-const CROWD_VS=`attribute float aPart;attribute vec4 iCrowd;uniform highp sampler2D uCrowd;mat4 crowdM(int k){int t=int(iCrowd.x+aPart-.5)*6+k;vec4 a=texelFetch(uCrowd,ivec2(t%384,t/384),0),b=texelFetch(uCrowd,ivec2((t+1)%384,(t+1)/384),0),c=texelFetch(uCrowd,ivec2((t+2)%384,(t+2)/384),0);return transpose(mat4(a,b,c,vec4(0,0,0,1)));}
+const CROWD_VS=`invariant gl_Position;
+attribute float aPart;attribute vec4 iCrowd;uniform highp sampler2D uCrowd;mat4 crowdM(int k){int t=int(iCrowd.x+aPart-.5)*6+k;vec4 a=texelFetch(uCrowd,ivec2(t%384,t/384),0),b=texelFetch(uCrowd,ivec2((t+1)%384,(t+1)/384),0),c=texelFetch(uCrowd,ivec2((t+2)%384,(t+2)/384),0);return transpose(mat4(a,b,c,vec4(0,0,0,1)));}
 mat4 objM(){if(aPart>.5)return crowdM(0);return modelMatrix;}
 `;
 const BLOCK_VS=CROWD_VS+`
@@ -22,7 +25,7 @@ void main(){
  if(mod(floor(bits/32.),2.)>.5&&mod(bits,2.)>.5){w+=windOffset(w,.55);vec2 d=w.xz-uPlayer.xz;float l=length(d);w.xz+=d/max(l,.1)*max(0.,1.-l/3.)*.8*step(abs(w.y-uPlayer.y),6.);}
  if(mod(floor(bits/256.),2.)>.5)w+=windOffset(w,.16);
  vUv2=uv;vTint=tint;vTr=tr;vW=w;vRel=w-uEye;vN=normalize(mat3(mm)*normal);
- gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
+ gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
 }`;
 const FORWARD_LIB=COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+`
 uniform highp sampler3D uIrr;uniform float uIrrOn;
@@ -99,34 +102,30 @@ void main(){
  /* 濕潤與水窪 */
  {bool sol=!plant&&!leaf&&!flame;if(uSnowC>.01&&!flame&&id!=78.&&vTr.w>.5){float sc=smoothstep(.0,.28,uSnowC*1.25-(1.-smoothstep(.45,.9,N.y+(plant?.6:0.)))-vnoise(vW.xz*.9)*.32-(1.-sf.a)*.10);if(plant)sc*=.7;alb=mix(alb,vec3(.80,.85,.92),sc);rough=mix(rough,.72,sc);metal*=1.-sc;n=normalize(mix(n,N+(n-N)*.35,sc));if(sc>.5&&sol)kind=2.;}
   /* 拋光金屬：平坦處磨成鏡面，接縫與鉚釘保留凹凸 */if(metal>.6){float k=uMirror*smoothstep(.75,.25,sf.a);rough=mix(rough,rough*.10,k);n=normalize(mix(n,N,k*.93));}
-  if(!flame&&id!=78.){float wt=max(vTr.w*uWet,soakAt(vW));if(sol)wt=max(wt,(1.-smoothstep(uSea+.15,uSea+1.5+vnoise(vW.xz*.7)*1.4,vW.y))*.9);vec2 wq=abs(N.y)>.6?vec2(0):vec2(abs(N.x)>.5?vW.z:vW.x,vW.y);if(!sol)wq=vec2(0);wetSurf(wq,vW,N,wt,sf.a,sol?1.:0.,metal,alb,rough,n,micro);}}
+  if(!flame&&id!=78.){float wt=max(vTr.w*uWet,soakAt(vW));if(sol)wt=max(wt,(1.-smoothstep(uSea+.15,uSea+1.5+vnoise(vW.xz*.7)*1.4,vW.y))*.9);vec2 wq=abs(N.y)>.6?vec2(0):vec2(abs(N.x)>.5?vW.z:vW.x,vW.y);if(!sol)wq=vec2(0);if(hand){/* 手持物不積水，在水下也不會反射天空 */sol=false;if(vW.y<uSea)wt=min(wt,.3);}wetSurf(wq,vW,N,wt,sf.a,sol?1.:0.,metal,alb,rough,n,micro);}}
  if(!plant&&!leaf){vec3 d1=dFdx(n),d2=dFdy(n);float a2=rough*rough;a2=sqrt(a2*a2+min(.35*(dot(d1,d1)+dot(d2,d2)),.12)*(1.-gPud*.97));rough=sqrt(a2);} /* 鏡面抗鋸齒：法線變化劇烈處提高粗糙度 */
  if(uForward>.5){gl_FragColor=vec4(forwardLight(alb,n,vW,vTr.w,em),1.);return;}
- gout(em,n,N,alb,cav,clamp(rough,.035,1.),metal,micro,kind);
+ if(hand&&dist<2.4)kind=3.;/* 手持物的深度是壓縮過的，走手部專用光照 */gout(em,n,N,alb,cav,clamp(rough,.035,1.),metal,micro,kind);
 }`});
 const grassMat=mat({side:THREE.DoubleSide,vs:`
 attribute vec4 inst,itint;varying vec3 vRel,vN,vT,vW;varying float vH;uniform vec3 uEye;uniform float uGrassDist;
 ${WIND_VS}
 void main(){float r=inst.w,a=r*40.;mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 p=position;p.xz=R*p.xz;vec3 w0=(modelMatrix*vec4(inst.xyz,1.)).xyz;float d=length(w0-uEye);float f=1.-smoothstep(uGrassDist*.62,uGrassDist,d+r*uGrassDist*.2);
  float h=uv.y;p*=vec3(1.15,.72+.75*fract(r*17.3),1.15)*vec3(f,f,f);vec3 w=w0+p;w+=windOffset(w0,h*h*1.15);vec2 q=w.xz-uPlayer.xz;float l=length(q);w.xz+=q/max(l,.1)*max(0.,1.-l/2.6)*h*1.1*step(abs(w.y-uPlayer.y),5.);w.y-=max(0.,1.-l/2.6)*h*.35*step(abs(w.y-uPlayer.y),5.);
- vN=normalize(vec3(R*normal.xz*.45,1.)).xzy;vH=h;vW=w;vRel=w-uEye;float v=.82+.36*fract(r*9.1);vT=itint.rgb*1.99*v*mix(vec3(1),vec3(1.25,1.12,.7),step(.86,fract(r*5.7)));gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);if(f<=.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+ vN=normalize(vec3(R*normal.xz*.45,1.)).xzy;vH=h;vW=w;vRel=w-uEye;float v=.82+.36*fract(r*9.1);vT=itint.rgb*1.99*v*mix(vec3(1),vec3(1.25,1.12,.7),step(.86,fract(r*5.7)));gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);if(f<=.01)gl_Position=vec4(2.,2.,2.,1.);}`,
  fs:COMMON+GOUT+WET_LIB+`varying vec3 vRel,vN,vT,vW;varying float vH;void main(){vec3 a=mix(vec3(.035,.075,.014),vec3(.25,.47,.085),vH*vH*.8+vH*.2)*vT;float wt=sat(max(uWet,soakAt(vW))*uWetK);a*=1.-.38*wt;a=mix(a,vec3(.72,.76,.82),sat(uSnowC*1.4-.25)*smoothstep(.15,.9,vH));gout(vec3(0),normalize(vN),vec3(0,1,0),a,mix(.45,1.,vH),mix(.62,.20,wt),0.,1.,1.);}`,uniforms:{uGrassDist:u(110)}});
 /* 不透明方塊的陰影：只寫深度、剔除背面，顯示卡可以走最快的路徑 */
-const shadowOpq=mat({vs:CROWD_VS+`void main(){gl_Position=projectionMatrix*viewMatrix*objM()*vec4(position,1.);}`,fs:'precision mediump float;void main(){gl_FragColor=vec4(1.);}'});shadowOpq.colorWrite=false;
+const shadowOpq=mat({vs:CROWD_VS+`void main(){vec3 w=(objM()*vec4(position,1.)).xyz;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`,fs:'precision mediump float;void main(){gl_FragColor=vec4(1.);}'});shadowOpq.colorWrite=false;
 /* 主畫面的深度預繪：略往後推，正式上色時同一個面一定會通過，被擋住的像素不必執行昂貴的材質著色 */
-const preOpq=shadowOpq.clone();preOpq.uniforms=shadowOpq.uniforms;Object.assign(preOpq,{colorWrite:false,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+const preOpq=shadowOpq.clone();preOpq.uniforms=shadowOpq.uniforms;Object.assign(preOpq,{colorWrite:false,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:12});
 const shadowMat=mat({/* 草葉與樹葉簇正反面各有一份，單面就夠 */side:THREE.FrontSide,vs:CROWD_VS+`attribute vec4 blockTransitions;varying vec2 vUv2;attribute vec4 tint;varying float vA,vTf;${WIND_VS}
-void main(){vec3 w=(objM()*vec4(position,1.)).xyz;float b=floor(blockTransitions.z+.5);vA=mod(floor(b/32.),2.)+mod(floor(b/256.),2.);if(mod(floor(b/32.),2.)>.5&&mod(b,2.)>.5)w+=windOffset(w,.55);if(mod(floor(b/256.),2.)>.5)w+=windOffset(w,.16);vTf=mod(floor(b/256.),2.)*mod(floor(b/2.),2.);vUv2=uv;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);if(mod(floor(b/16.),2.)>.5)gl_Position=vec4(2.,2.,2.,1.);}`,
+void main(){vec3 w=(objM()*vec4(position,1.)).xyz;float b=floor(blockTransitions.z+.5);vA=mod(floor(b/32.),2.)+mod(floor(b/256.),2.);if(mod(floor(b/32.),2.)>.5&&mod(b,2.)>.5)w+=windOffset(w,.55);if(mod(floor(b/256.),2.)>.5)w+=windOffset(w,.16);vTf=mod(floor(b/256.),2.)*mod(floor(b/2.),2.);vUv2=uv;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);if(mod(floor(b/16.),2.)>.5)gl_Position=vec4(2.,2.,2.,1.);}`,
  fs:`precision highp float;uniform highp sampler2DArray uAtlasC;uniform float uTexLod;varying vec2 vUv2;varying float vA,vTf;${ATL_FN}void main(){if(vTf>.5){vec2 q=fract(vec2(vUv2.x,1.-vUv2.y)/vec2(${(TILE_STRIDE/ATLAS_WIDTH).toFixed(8)},${(TILE_STRIDE/ATLAS_HEIGHT).toFixed(8)}))-.5;if(dot(q,q)>.10)discard;}if(vA>.5&&textureLod(uAtlasC,atl(vUv2),uTexLod+1.).a<.4)discard;gl_FragColor=vec4(1.);}`});shadowMat.colorWrite=false;
 
 /* ───── 水：折射、吸收、菲涅耳、SSR/RTR/平面反射、岸邊泡沫 ───── */
 const uOpaque={uScene:u(null),gDep:u(null)};
 const DEPTH_CUT=`uniform sampler2D gDep;void depthCut(){if(gl_FragCoord.z>texelFetch(gDep,ivec2(gl_FragCoord.xy),0).r)discard;}`;
-const waterMat=mat({side:THREE.DoubleSide,uniforms:uOpaque,vs:`
-attribute float waveWeight,waterDepth;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;uniform float uTime;
-float waveH(vec2 p,float t){return sin(dot(p,vec2(.21,.11))-t*1.15)*.16+sin(dot(p,vec2(-.13,.33))-t*1.5)*.1+sin(dot(p,vec2(.47,-.29))+t*1.9)*.055;}
-void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vFlat=w.y;w.y+=waveH(w.xz,uTime)*waveWeight;vW=w;vRel=w-uEye;vN=normal;vWt=waveWeight;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
- fs:COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+`
+const WATER_FS=COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+`
 #if WATER_RT==1
 `+ENT_LIB+`
 #endif
@@ -150,16 +149,22 @@ void main(){
  float F=.02+.98*pow(1.-nv,5.);if(under){float k=1.-1.77*(1.-nv*nv);F=k<0.?1.:.02+.98*pow(1.-sqrt(k),5.);}
  vec3 rf;float skyV=sat(luma(ir.rgb)/max(luma(sampleSky(vec3(0,1,0),6.))*.5,.02));rf=sampleSky(R,0.)*mix(.25,1.,skyV);bool done=false;
  if(under){/* 從水中往上看：臨界角以內是被壓縮的天空（斯涅爾窗），以外全反射出海底 */
-  rf=vec3(.012,.06,.07)*(ir.rgb*2.+.05);vec3 T=refract(-V,n,1.333);
-#if WATER_RT==1
-  {Hit h;vec3 o=vW-vec3(0,.06,0);if(R.y<0.&&trace(o/BS,R,20.,34,false,h)){float tm=h.t*BS;vec3 hc=shadeHit(h,o/BS+R*h.t,2.,true,.3);rf=mix(rf*1.4,hc,exp(-tm*.02))*exp(-WATER_ABS*tm);}}
-  if(dot(T,T)>.1&&top){vec3 o=vW+vec3(0,.06,0);Hit h;vec3 sk=sampleSky(vec3(T.x,max(T.y,.02),T.z),0.);float mu=dot(normalize(T),uTrueSun);sk+=uSunE*(smoothstep(.995,.9995,mu)*14.+pow(sat(mu),60.)*.8)*sh;if(trace(o/BS,normalize(T),48.,44,true,h))sk=shadeHit(h,o/BS+normalize(T)*h.t,1.5,true,.4);refr=sk;}
-#else
+  rf=vec3(.012,.06,.07)*(ir.rgb*2.+.05);
+#if WATER_RT==0
+  vec3 T=refract(-V,n,1.333);
   if(dot(T,T)>.1&&top){vec3 sk=sampleSky(vec3(T.x,max(T.y,.02),T.z),0.);float mu=dot(normalize(T),uTrueSun);sk+=uSunE*(smoothstep(.995,.9995,mu)*14.+pow(sat(mu),60.)*.8)*sh;refr=zd>zs+90.?sk:mix(sk,bg,.55);}
 #endif
   done=true;}
 #if WATER_RT==1
- if(!done){Hit h;EHit e;vec3 o=vW+vec3(0,.05,0);bool k=trace(o/BS,R,96.,72,true,h);float tm=k?h.t*BS:384.;vec3 c;if(traceEnt(o-uEye,R,tm,e)){vec3 p=o+R*e.t;ivec3 ce=ivec3(floor((p+e.n)/BS));vec4 q=irrAt(ce);if(q.a<.5)q=irrAt(ce+ivec3(0,1,0));c=e.alb*(q.rgb+uSunE*sat(dot(e.n,uSunDir))*shadowHard(p+e.n*.2)+localAt(p,e.n,.5))+e.alb*e.glow*3.;tm=e.t;k=true;}else if(k)c=shadeHit(h,o/BS+R*h.t,1.+h.t*.05,true,.5);if(k)rf=mix(rf,c,exp(-fogTau(vW,R,tm)));done=true;}
+ /* 水面上的反射、水下的反射與折射共用同一次追蹤呼叫：D3D 編譯器會展開每個呼叫，寫三份要編譯十幾秒 */
+ vec3 T=under?refract(-V,n,1.333):vec3(0);bool win=under&&top&&dot(T,T)>.1;int j0=under&&R.y>=0.?1:0,j1=win?2:1;
+ for(int j=j0;j<j1;j++){bool up=j==1;vec3 D=up?normalize(T):R,o=vW+vec3(0,up?.06:under?-.06:.05,0),sk=vec3(0);Hit h;
+  if(up){sk=sampleSky(vec3(T.x,max(T.y,.02),T.z),0.);float mu=dot(D,uTrueSun);sk+=uSunE*(smoothstep(.995,.9995,mu)*14.+pow(sat(mu),60.)*.8)*sh;}
+  bool k=trace(o/BS,D,up?48.:under?20.:96.,up?44:under?34:72,up||!under,h),ent=false;float tm=k?h.t*BS:384.;vec3 c=vec3(0);
+  if(!under){EHit e;if(traceEnt(o-uEye,D,tm,e)){ent=true;vec3 p=o+D*e.t;ivec3 ce=ivec3(floor((p+e.n)/BS));vec4 q=irrAt(ce);if(q.a<.5)q=irrAt(ce+ivec3(0,1,0));c=e.alb*(q.rgb+uSunE*sat(dot(e.n,uSunDir))*shadowHard(p+e.n*.2)+localAt(p,e.n,.5))+e.alb*e.glow*3.;tm=e.t;}}
+  if(k&&!ent)c=shadeHit(h,o/BS+D*h.t,up?1.5:under?2.:1.+h.t*.05,true,up?.4:under?.3:.5);
+  if(up)refr=k?c:sk;else if(under){if(k)rf=mix(rf*1.4,c,exp(-tm*.02))*exp(-WATER_ABS*tm);}else if(k||ent)rf=mix(rf,c,exp(-fogTau(vW,D,tm)));}
+ done=true;
 #endif
  if(!done&&top&&uReflOn>.5&&abs(vFlat-uReflY)<.6){vec4 c=uReflM*vec4(vW,1.);vec2 q=c.xy/c.w*.5+.5+n.xz*.045;vec2 e=min(q,1.-q);rf=mix(rf,texture(uRefl,clamp(q,0.,1.)).rgb,smoothstep(0.,.05,min(e.x,e.y)));done=true;}
 #if WATER_SSR==1
@@ -171,7 +176,12 @@ void main(){
  float foam=0.;if(top&&!under){float e=sat(1.-thick/2.6);float w=fbm2(vW.xz*1.3+vec2(uTime*.25,-uTime*.2));foam=smoothstep(.55,.95,e*.8+w*.55+sin(thick*3.2-uTime*1.7)*.09)*e;foam+=smoothstep(.70,.86,fbm2(vW.xz*.22+uTime*.04)+waveH(vW.xz,uTime)*.6)*.26*uGust*smoothstep(.34,.72,fbm2(vW.xz*1.9+vec2(-uTime*.12,uTime*.1)));foam+=smoothstep(.12,.9,rp.z*(.55+.9*fbm2(vW.xz*2.1-uTime*.1)));}else if(!top)foam=smoothstep(.5,.9,vnoise((abs(vN.x)>.5?vW.zy:vW.xy)*vec2(3.,.7)+vec2(0,uTime*4.5)))*.55;
  c=mix(c,vec3(.85)*(ir.rgb+uSunE*sh*.75),sat(foam)*.8);
  c=applyFog(c,uv,vRel);gl_FragColor=vec4(c,1.);
-}`},{WATER_RT:0,WATER_SSR:0});
+}`;
+const waterMat=mat({side:THREE.DoubleSide,uniforms:uOpaque,vs:`
+attribute float waveWeight,waterDepth;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;uniform float uTime;uniform vec2 uWF;
+float waveH(vec2 p,float t){return sin(dot(p,vec2(.21,.11))-t*1.15)*.16+sin(dot(p,vec2(-.13,.33))-t*1.5)*.1+sin(dot(p,vec2(.47,-.29))+t*1.9)*.055;}
+void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vFlat=w.y;/* 靠近遠景交界時波浪漸平，兩邊才接得起來 */w.y+=waveH(w.xz,uTime)*waveWeight*(1.-smoothstep(uWF.x,uWF.y,length(w.xz-uEye.xz)));vW=w;vRel=w-uEye;vN=normal;vWt=waveWeight;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`,
+ fs:WATER_FS},{WATER_RT:0,WATER_SSR:0});
 /* 玻璃花紋：以世界座標計算，相鄰的玻璃會接成完整的圖案 */
 const GLASS_LIB=`struct GP{vec3 tr,op,ref,n;float fr,F0,haze,bend;};
 GP glassPat(int st,vec3 col,vec3 w,vec3 N,vec3 V){GP g;g.tr=vec3(.86,.96,.95);g.op=vec3(0);g.ref=vec3(1);g.n=N;g.fr=0.;g.F0=.13;g.haze=0.;g.bend=.02;if(st==0)return g;
@@ -190,7 +200,7 @@ GP glassPat(int st,vec3 col,vec3 w,vec3 N,vec3 V){GP g;g.tr=vec3(.86,.96,.95);g.
  g.n=normalize(N+T*t.x+U*t.y);return g;}
 `;
 const GLASS_VS=`
-attribute vec4 tint,blockTransitions;varying vec2 vUv2;flat varying vec4 vG;varying vec3 vW,vRel,vN;uniform vec3 uEye;void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vUv2=uv;vG=vec4(pow(tint.rgb,vec3(2.2)),blockTransitions.z);vW=w;vRel=w-uEye;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`;
+attribute vec4 tint,blockTransitions;varying vec2 vUv2;flat varying vec4 vG;varying vec3 vW,vRel,vN;uniform vec3 uEye;void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vUv2=uv;vG=vec4(pow(tint.rgb,vec3(2.2)),blockTransitions.z);vW=w;vRel=w-uEye;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`;
 const uGlass={uGlR:u(null),uGlS:u(V2(1,1)),uGlOn:u(0)};
 const glassMat=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,...uGlass},vs:GLASS_VS,
  fs:COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+FOG_LIB+FROX_LIB+BRDF+DEPTH_CUT+`

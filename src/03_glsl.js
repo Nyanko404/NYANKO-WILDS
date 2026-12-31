@@ -8,7 +8,7 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uSkyMap:u(null),uNoise3:u(null),uAtlasC:u(null),uAtlasN:u(null),uAtlasS:u(null),uAtlasE:u(null),uTileTexel:u(1/256),uTexLod:u(0),uNrmK:u(1.5),uPomK:u(.1),uPom:u(16),uPixelStyle:u(0),
  uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
- uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
+ uTopY:u(MAX_Y),uCave:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
  uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
  uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
@@ -102,6 +102,7 @@ const TRACE_LIB=`
 uniform highp sampler3D uVox,uIrr;uniform sampler2DArray uAtlasC;uniform float uTexLod;uniform vec3 uTintHere;uniform float uIrrOn;
 uniform vec4 uLPos[${MAX_LIGHTS}],uLCol[${MAX_LIGHTS}];uniform int uLCount;
 struct Hit{float t;vec3 n;ivec3 c;vec4 v;};
+uniform int uTopY;
 ivec3 vtc(ivec3 c){return ivec3(c.x&255,c.z&255,c.y-(${MIN_Y}));}
 vec4 voxAt(ivec3 c){int y=c.y-(${MIN_Y});if(y<0)return vec4(3./255.,3./255.,1./255.,0.);if(y>=${VH})return vec4(0,0,0,float(min(8,y-${VH-1}))/255.);return texelFetch(uVox,ivec3(c.x&255,c.z&255,y),0);}
 vec3 tileUV(float id,vec2 f){return vec3(f,id-1.);}
@@ -120,7 +121,7 @@ bool trace(vec3 ro,vec3 rd,float tmax,int steps,bool cut,out Hit h){
    if(a>.4)return true;d=1;
   }
   vec3 lo=vec3(cell-(d-1)),hi=vec3(cell+d),tt=(mix(lo,hi,pos)-ro)*inv;t=min(tt.x,min(tt.y,tt.z));
-  if(t>tmax||(cell.y>${MAX_Y}&&rd.y>0.))return false;
+  if(t>tmax||(cell.y>uTopY&&rd.y>0.))return false;
   vec3 p=ro+rd*t;ivec3 q=clamp(ivec3(floor(p)),ivec3(lo),ivec3(hi)-1);
   if(tt.x<=tt.y&&tt.x<=tt.z){q.x=rd.x>0.?int(hi.x):int(lo.x)-1;n=vec3(-sign(rd.x),0.,0.);}
   else if(tt.y<=tt.z){q.y=rd.y>0.?int(hi.y):int(lo.y)-1;n=vec3(0.,-sign(rd.y),0.);}
@@ -174,10 +175,14 @@ vec3 atmosphere(vec3 rd,vec3 sd,float mie){
 const FOG_LIB=`
 const vec3 WATER_ABS=vec3(.046,.0165,.0125);
 uniform float uFogMode;
-float fogBase(float y){float h=max(y-10.,0.);return uFogD*uBiomeFog*(.00010+.00026*exp(-h*.009)+.0010*exp(-h*.03));}
+/* 晴天空氣要通透：一般地區只留三成多的霧，沼澤、雨、起霧天才逐漸回到原本的濃度 */
+float fogK(){return uFogD*uBiomeFog*mix(.34,1.,smoothstep(1.4,3.2,uBiomeFog));}
+uniform vec3 uUnder;/* 地下世界各區的環境光 */uniform float uCave;/* 地底看向遠方：只有抬頭往洞口看才有天光 */
+float caveSky(vec3 rd){return 1.-uCave*(1.-smoothstep(.35,.9,rd.y));}
+float fogBase(float y){float h=max(y-10.,0.);return fogK()*(1.-.9*uCave)*(.00010+.00026*exp(-h*.009)+.0010*exp(-h*.03));}
 float fogI(float y0,float ry,float t,float k){float dy=ry*k,e=exp(-y0*k);return min(max(abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy,0.),t);}
 float fogDensity(vec3 p){float b=fogBase(p.y);float m=uMist*exp(-abs(p.y-14.)*.075)*.006;vec3 q=p*vec3(.011,.02,.011)+vec3(uTime*.012*uWind.x,uTime*.004,uTime*.012*uWind.y);float n=nz3(q).r,n2=nz3(q*2.7+.3).g;float k=smoothstep(.25,.8,n*.7+n2*.3);return b*(.55+.9*k)+m*uFogD*k*k*1.8;}
-float fogTau(vec3 ro,vec3 rd,float t){float y0=max(ro.y-10.,0.);return uFogD*uBiomeFog*(.00010*t+.00026*fogI(y0,rd.y,t,.009)+.0010*fogI(y0,rd.y,t,.03));}
+float fogTau(vec3 ro,vec3 rd,float t){float y0=max(ro.y-10.,0.);return fogK()*(1.-.9*uCave)*(.00010*t+.00026*fogI(y0,rd.y,t,.009)+.0010*fogI(y0,rd.y,t,.03));}
 `;
 const FROX_LIB=`
 uniform sampler2D uFrox;uniform float uFroxOn;

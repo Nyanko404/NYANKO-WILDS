@@ -20,6 +20,30 @@ R 裝填　G 檢視武器　L 手電筒　T 第一／第三人稱（預設第一
 E 背包與製作　F 互動／開關門　M 地圖　J 日誌　Q 丟出（生存）　Z 望遠　F2 拍照  
 C4：左鍵投擲、右鍵引爆。所有按鍵可在 設定 → 操作 修改。
 
+## 1.2 更新
+
+**世界**
+
+- 世界高度改為 256 格，地下可挖到 -124；新增地下世界（黃泉坂等區域）。新建立的世界才有。
+- 遠景改成接近原尺寸的方塊模型：樹木、村莊、地標都看得到，可在設定調整精細度。
+- 遠處的海和近海使用同一套水面，交界不再有白線與色差，也看得到海床。
+
+**破壞物理**
+
+- 碎塊依材質有不同的彈性、摩擦與重量，會滾動、堆成小丘、滑落後靜止。
+- 失去支撐的建築會整塊傾斜倒下，樹木會繞著樹樁倒下並碎開；離開遊戲時，還在空中的方塊會先落地再存檔。
+
+**效能**
+
+- 地底遮蔽剔除：看不到的區段、地表與遠景不再送進顯示卡。洞穴裡送出的幾何量大幅減少。
+- 背對鏡頭的整組方塊面直接略過；改方塊時只重建受影響的幾排；生成工作拆成小步驟，減少頓挫。
+- 做好的材質會存檔，第二次開啟不必重做；進遊戲前先產生遠景。
+- 低延遲模式、減少升頻殘影、降低霧氣造成的灰白。
+
+**EXE 版**
+
+- 無邊框全螢幕、固定使用獨立顯示卡、可關閉垂直同步、可選 Direct3D 11 或 Vulkan、自動啟動光追助手。
+
 ## 1.1 更新
 
 **世界（新建立的世界才有新地形；舊存檔維持原地形，只有村莊外觀改成日式）**
@@ -53,6 +77,7 @@ C4：左鍵投擲、右鍵引爆。所有按鍵可在 設定 → 操作 修改�
 
 ## 已知限制
 
+- 沒有 DLSS 與 DLSS 補幀：需要 NVIDIA 顯示卡才能開發與驗證，尚未完成。
 - 玻璃、模型類方塊、海中擺設和遠景，不會出現在「畫面外」的反射裡。
 - 補幀在快速轉頭時，邊緣仍可能有輕微殘影，可按 F8 關閉。
 
@@ -79,6 +104,8 @@ npm run build
 
 `build.js` 會把 `src/` 合併成單一的 `index.html`。
 
+Windows 版：備妥 Electron 45、`resedit`、`@electron/fuses` 與 @fontsource 字型後，依序執行 `python3 app/fonts.py <字型> src app/www/fonts`、`node app/build-www.js`、`node app/desktop/build.js <Electron> <node_modules> <輸出>`。
+
 | 路徑 | 內容 |
 |---|---|
 | `src/shell.html` | 網頁外框與樣式 |
@@ -92,4 +119,5 @@ npm run build
 
 - [three.js](https://github.com/mrdoob/three.js) r160（MIT）；SMAA 著色器與查表取自其範例。
 - 「FSR 3.1 式時序升頻」是依公開做法自行撰寫的 WebGL2 版本，不是 AMD 官方套件。
+- 字型：Barlow Condensed、Noto Sans TC、Noto Serif TC（SIL OFL 1.1）；EXE 外殼：Electron（MIT）與 Chromium。
 - `rt-helper` 使用 [wgpu](https://github.com/gfx-rs/wgpu)、tungstenite、bytemuck、pollster。

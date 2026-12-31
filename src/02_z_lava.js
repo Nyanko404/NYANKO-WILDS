@@ -41,10 +41,11 @@ function lavaVoxels(cx,cz){const f=lavaFlows.get(chunkKey(cx,cz));if(f)for(const
 function lavaCorners(at,x,y,z){return[0,1].map(dz=>[0,1].map(dx=>{let h=0;for(let oz=-1;oz<=0;oz++)for(let ox=-1;ox<=0;ox++){const X=x+dx+ox,Z=z+dz+oz;if(at(X,y,Z)!==BLOCK.LAVA)continue;if(at(X,y+1,Z)===BLOCK.LAVA)return 1;h=Math.max(h,(lavaLv(X,y,Z)||WATER_SOURCE)/WATER_SOURCE*.88);}return h;}));}
 /** 相機或物體在岩漿裡時回傳液面高度 */
 function lavaAtPoint(x,y,z){const X=Math.floor(x/B),Y=Math.floor(y/B),Z=Math.floor(z/B);if(getWorldBlock(X,Y,Z)!==BLOCK.LAVA)return null;const c=lavaCorners(getWorldBlock,X,Y,Z),u=x/B-X,v=z/B-Z,t=(Y+mix(mix(...c[0],u),mix(...c[1],u),v))*B;return y<t?t:null;}
+/* 岩漿或實心方塊：這一面不會露出來 */const T_NOLV=T_OPAQUE.map((v,i)=>v||i===BLOCK.LAVA?1:0);
 function buildLavaMesh(chunk,cx,cz){
  const g=chunk.blocks,flows=[],cells=[],x0=cx*CS,z0=cz*CS,ck=chunkKey(cx,cz),G=lavaGeo.reset(),L=[],E=[];for(let z=cz-1;z<=cz+1;z++)for(let x=cx-1;x<=cx+1;x++){const f=lavaFlows.get(chunkKey(x,z));if(f?.size)flows.push(f);}
  const at=(x,y,z)=>{const b=g.get(x,y,z);if(b||!flows.length)return b;const k=coordKey(x,y,z);for(const f of flows)if(f.has(k))return BLOCK.LAVA;return 0;};
- for(let z=z0;z<z0+CS;z++)for(let x=x0;x<x0+CS;x++){const o=((z-g.z0)*GW+(x-g.x0))*WORLD_H;for(let y=0;y<WORLD_H;y++)if(g.d[o+y]===BLOCK.LAVA)cells.push(x,y+MIN_Y,z);}
+ for(let z=z0;z<z0+CS;z++)for(let x=x0;x<x0+CS;x++){const o=((z-g.z0)*GW+(x-g.x0))*WORLD_H;for(let y=chunk.deepOn===false?Math.max(0,chunk.deepY-MIN_Y):0;y<WORLD_H;y++)if(g.d[o+y]===BLOCK.LAVA&&!(g.d[o+y+1]===BLOCK.LAVA&&T_NOLV[g.d[o+y-1]]&&T_NOLV[g.d[o+y+WORLD_H]]&&T_NOLV[g.d[o+y-WORLD_H]]&&T_NOLV[g.d[o+y+GW*WORLD_H]]&&T_NOLV[g.d[o+y-GW*WORLD_H]]))cells.push(x,y+MIN_Y,z);}
  const own=lavaFlows.get(ck);if(own)for(const k of own.keys()){const [x,y,z]=blockCoordinates(k);if(!g.get(x,y,z))cells.push(x,y,z);}
  const uv=TILE_UV[BLOCK.LAVA];
  for(let q=0;q<cells.length;q+=3){const x=cells[q],y=cells[q+1],z=cells[q+2],up=at(x,y+1,z);let c=null,dx=0,dz=0;

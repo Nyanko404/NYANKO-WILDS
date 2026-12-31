@@ -16,16 +16,17 @@ rt.epi.texture.wrapS=THREE.RepeatWrapping;
 U.uSkyMap.value=rt.sky.texture;U.uFrox.value=rt.froxI.texture;U.uRefl.value=rt.refl.texture;
 /* 3D 輻照度體積與 VXGI 體積：由 2D 暫存目標逐層 copyTexSubImage3D，避免回饋迴圈 */
 const make3D=(w,h,d,mips)=>{const r=new THREE.WebGL3DRenderTarget(w,h,d,{type:HF,depthBuffer:false});r.texture.type=HF;r.texture.format=THREE.RGBAFormat;r.texture.minFilter=mips?THREE.LinearMipmapLinearFilter:NF;r.texture.magFilter=mips?LF:NF;r.texture.generateMipmaps=false;if(mips)r.texture.wrapS=r.texture.wrapT=THREE.RepeatWrapping;renderer.setRenderTarget(r,0);renderer.setRenderTarget(null);return r;};
-const irrVol=make3D(VN,VN,VH,false);U.uIrr.value=irrVol.texture;let vxVol=null;
+/* 光照體積有 256³ 格（128 MB），沒開間接光時只放 1 格的替身 */let irrVol=make3D(1,1,1,false),irrFull=false,vxVol=null;U.uIrr.value=irrVol.texture;
+function irrAlloc(on){if(on===irrFull)return;irrFull=on;irrVol.dispose();irrVol=on?make3D(VN,VN,VH,false):make3D(1,1,1,false);U.uIrr.value=irrVol.texture;}
 const ZERO3=new Uint16Array(CS*CS*VH*4);
-function irradianceInvalidate(cx,cz){rtInvalidate(cx,cz);const t=renderer.properties.get(irrVol.texture).__webglTexture;renderer.state.bindTexture(gl.TEXTURE_3D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,0);gl.texSubImage3D(gl.TEXTURE_3D,0,cx*CS,cz*CS,0,CS,CS,VH,gl.RGBA,gl.HALF_FLOAT,ZERO3);}
+function irradianceInvalidate(cx,cz){rtInvalidate(cx,cz);if(!irrFull)return;const t=renderer.properties.get(irrVol.texture).__webglTexture;renderer.state.bindTexture(gl.TEXTURE_3D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,0);gl.texSubImage3D(gl.TEXTURE_3D,0,cx*CS,cz*CS,0,CS,CS,VH,gl.RGBA,gl.HALF_FLOAT,ZERO3);}
 
 /* ───── 動態向量：角色、生物、武器、碎塊各自記住上一幀的位置，時序濾波才不會拖影或糊掉 ───── */
 const VELU={uCrowd:U.uCrowd,uNow:u(new THREE.Matrix4()),uOld:u(new THREE.Matrix4()),uPM:u(new THREE.Matrix4()),uEye:U.uEye,uPrevEye:U.uPrevEye},VEL_FS='precision highp float;varying vec4 vC,vP;void main(){if(vP.w<.02||vC.w<.02)discard;gl_FragColor=vec4((vC.xy/vC.w-vP.xy/vP.w)*.5,0.,1.);}';
 const velOf=(vs)=>{const m=mat({side:THREE.DoubleSide,vs:'uniform mat4 uNow,uOld,uPM;uniform vec3 uEye,uPrevEye;varying vec4 vC,vP;'+vs,fs:VEL_FS,depthWrite:false});m.uniforms=VELU;m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-6;return m;};
 let velMat=null,velCube=null;const velScene=[new THREE.Scene(),new THREE.Scene()],velPool=[[],[]],velPrev=new WeakMap(),gVel=u(null);for(const s of velScene)s.matrixWorldAutoUpdate=false;
-function velInit(){if(velMat)return;velMat=velOf(CROWD_VS+'void main(){vec4 p=vec4(position,1.),w=objM()*p;mat4 pm=uPM;if(aPart>.5)pm=crowdM(3);gl_Position=projectionMatrix*viewMatrix*w;vC=uNow*vec4(w.xyz-uEye,1.);vP=uOld*vec4((pm*p).xyz-uPrevEye,1.);}');
- velCube=new THREE.Mesh(cubeGeo,velOf('attribute vec4 iPos,iRot,iVel;vec3 qr(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}void main(){vec3 w=iPos.xyz+qr(iRot,position*iPos.w);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);vC=uNow*vec4(w-uEye,1.);vP=uOld*vec4(w-iVel.xyz-uPrevEye,1.);}'));velCube.frustumCulled=false;velScene[0].add(velCube);}
+function velInit(){if(velMat)return;velMat=velOf(CROWD_VS+'void main(){vec4 p=vec4(position,1.),w=objM()*p;mat4 pm=uPM;if(aPart>.5)pm=crowdM(3);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w.xyz-cameraPosition),1.);vC=uNow*vec4(w.xyz-uEye,1.);vP=uOld*vec4((pm*p).xyz-uPrevEye,1.);}');
+ velCube=new THREE.Mesh(cubeGeo,velOf('attribute vec4 iPos,iRot,iVel;vec3 qr(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}void main(){vec3 w=iPos.xyz+qr(iRot,position*iPos.w);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);vC=uNow*vec4(w-uEye,1.);vP=uOld*vec4(w-iVel.xyz-uPrevEye,1.);}'));velCube.frustumCulled=false;velScene[0].add(velCube);}
 const velN=[0,0];
 function velAdd(o,k){if(!o.isMesh||!o.visible||!o.layers.isEnabled(0)||!o.geometry.attributes.position)return;let r=velPrev.get(o);if(!r)velPrev.set(o,r={a:new THREE.Matrix4(),b:new THREE.Matrix4(),f:-9});const t=r.a;r.a=r.b;r.b=t;r.b.copy(o.matrixWorld);if(r.f!==frameNo-1)r.a.copy(r.b);r.f=frameNo;
  /* 沒有動的交給鏡頭重投影；看不到的不用畫 */if(!k){const x=r.a.elements,y=r.b.elements;let same=true;for(let i=0;i<16;i++)if(x[i]!==y[i]){same=false;break;}if(same)return;const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();_vs.copy(g.boundingSphere).applyMatrix4(r.b);if(!_vf.intersectsSphere(_vs))return;}
@@ -37,6 +38,7 @@ const _vf=new THREE.Frustum(),_vs=new THREE.Sphere(),_vm=new THREE.Matrix4();
 function velocityPass(hand){velInit();_vf.setFromProjectionMatrix(_vm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));velN[0]=velN[1]=0;const p=camera.position,near=e=>(e.x-p.x)**2+(e.z-p.z)**2<14400;
  let cr=false;for(const e of crowdL)if(e.v.visible){cr=true;break;}velTree(body.root,0);velTree(body.wg,0);for(const s of shots)velTree(s.m,0);for(const e of doorEnt.values())if(e.v)velTree(e.g,0);for(const m of dropM.values())velTree(m,0);for(const c of cases)if(c.l>0)velAdd(c.m,0);if(hand)for(const o of handScene.children)velTree(o,1);
  for(const k of [0,1])for(let i=velN[k];i<velPool[k].length;i++)velPool[k][i].visible=false;velCube.visible=cubeN>0;
+ {/* 上一幀的位移圖留著：時序升頻靠它找出「剛剛還被移動物體擋住」的地方 */const t=rt.vel;rt.vel=rt.velP;rt.velP=t;gVel.value=rt.vel.texture;taaPass.uniforms.uPVel.value=t.texture;}
  renderer.setRenderTarget(rt.vel);renderer.setClearColor(0,0);renderer.clear(true,false,false);if(velN[0]||cubeN||cr)renderer.render(velScene[0],camera);if(velN[1]){gl.depthRange(0,.3);renderer.render(velScene[1],camera);gl.depthRange(0,1);}}
 
 /* ───── 天空 ───── */
@@ -56,14 +58,14 @@ void main(){float dep=textureLod(gDep,vq,0.).r;vec3 rel=relPos(vq,min(dep,.99999
  gl_FragColor=o;}`,{gDep:G.gDep,uHist:u(null),uHistOn:u(0)},{CLOUD_STEPS:28});
 
 /* ───── 輻照度體積（DDGI 式無限反彈）：每幀更新數層，每格 N 條光線 ───── */
-const irrPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+TRACE_LIB+`uniform float uLayers[8];uniform vec3 uCenter;uniform float uBlend;uniform int uRtM[48];
+const irrPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+TRACE_LIB+`uniform float uLayers[8];uniform vec3 uCenter;uniform float uBlend;uniform ivec4 uRtM[${VH*16/128}];
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);int k=(p.x>>8)+(p.y>>8)*4;float ly=uLayers[k];int cx=p.x&255,cz=p.y&255;ivec3 ctr=ivec3(floor(uCenter));ivec3 c;c.y=int(ly);c.x=ctr.x+(((cx-ctr.x)&255)+128&255)-128;c.z=ctr.z+(((cz-ctr.z)&255)+128&255)-128;
  vec4 v=voxAt(c);if(v.b>0.){gl_FragColor=vec4(0);return;}vec4 old=texelFetch(uIrr,vtc(c),0);float hd=length(vec2(c.xz-ctr.xz));if(hd>122.){gl_FragColor=vec4(sampleSky(vec3(0,1,0),6.),1.);return;}
- int sd=int(v.a*255.+.5);bool fresh=old.a<.5;/* 光追核心算過的區塊直接沿用 */if(!fresh){int bi=((c.y-(${MIN_Y}))>>4)*256+(cz>>4)*16+(cx>>4);if(((uRtM[bi>>5]>>(bi&31))&1)==1){gl_FragColor=old;return;}}
- /* 以 8×8 區塊隨機輪流更新：越遠越少；離表面三格以上的空氣只有霧會用到，也減為三成 */if(!fresh){float q=(hd>80.?.12:hd>36.?.25:hd>14.?.6:1.)*(sd>=3?.25:1.);if(q<1.&&hash12(vec2(cx>>3,cz>>3)*1.37+float(uFrame&1023)*vec2(7.13,3.71)+ly)>q){gl_FragColor=old;return;}}
- seedRng(vec2(c.xz&1023),c.y*7+uFrame*13);int n=fresh?IRR_RAYS*3:IRR_RAYS;vec3 s=vec3(0);for(int i=0;i<n;i++){float z=(float(i)+rnd())/float(n)*2.-1.,a=rnd()*6.2831853,r=sqrt(1.-z*z);vec3 d=vec3(r*cos(a),z,r*sin(a));vec3 o=vec3(c)+.5+(vec3(rnd(),rnd(),rnd())-.5)*.7;Hit h;if(trace(o,d,70.,40,false,h)&&h.t>=0.){s+=min(shadeHit(h,o+d*h.t,6.,false,rnd()),vec3(12.));}else s+=sampleSky(d,4.);}
- s/=float(n);s=min(s,vec3(16.));gl_FragColor=vec4(fresh?s:mix(old.rgb,s,hd>36.?min(.3,uBlend*1.6):uBlend),1.);}`,{uLayers:u(new Array(8).fill(0)),uCenter:u(V3()),uBlend:u(.12),uRtM:u(new Int32Array(48))},{IRR_RAYS:4});
-/* VXGI：將表面輻射度注入 128×128×48 體積後產生 mip */
+ int sd=int(v.a*255.+.5);bool fresh=old.a<.5;/* 光追核心算過的區塊直接沿用 */if(!fresh){int bi=((c.y-(${MIN_Y}))>>4)*256+(cz>>4)*16+(cx>>4);if(((uRtM[bi>>7][(bi>>5)&3]>>(bi&31))&1)==1){gl_FragColor=old;return;}}
+ /* 以 8×8 區塊隨機輪流更新：越遠越少；離表面三格以上的空氣只有霧會用到，也減為三成 */if(!fresh){float q=(hd>80.?.12:hd>36.?.25:hd>14.?.6:1.)*(sd>=3?.25:1.)*(c.y<ctr.y-56?.3:1.);if(q<1.&&hash12(vec2(cx>>3,cz>>3)*1.37+float(uFrame&1023)*vec2(7.13,3.71)+ly)>q){gl_FragColor=old;return;}}
+ seedRng(vec2(c.xz&1023),c.y*7+uFrame*13);int n=c.y<ctr.y-56?1:fresh?IRR_RAYS*3:IRR_RAYS;/* 遠在腳下的地底：先用 1 條光線打底，走近了自然會補細 */vec3 s=vec3(0);for(int i=0;i<n;i++){float z=(float(i)+rnd())/float(n)*2.-1.,a=rnd()*6.2831853,r=sqrt(1.-z*z);vec3 d=vec3(r*cos(a),z,r*sin(a));vec3 o=vec3(c)+.5+(vec3(rnd(),rnd(),rnd())-.5)*.7;Hit h;if(trace(o,d,70.,40,false,h)&&h.t>=0.){s+=min(shadeHit(h,o+d*h.t,6.,false,rnd()),vec3(12.));}else s+=sampleSky(d,4.);}
+ s/=float(n);s=min(s,vec3(16.));gl_FragColor=vec4(fresh?s:mix(old.rgb,s,hd>36.?min(.3,uBlend*1.6):uBlend),1.);}`,{uLayers:u(new Array(8).fill(0)),uCenter:u(V3()),uBlend:u(.12),uRtM:u(new Int32Array(VH/2))},{IRR_RAYS:4});
+/* VXGI：將表面輻射度注入 128×128×128 體積後產生 mip */
 const vxPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+TRACE_LIB+`uniform float uLayers[8];uniform vec3 uCenter;
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);int k=(p.x>>7)+(p.y>>7)*4;ivec3 ctr=ivec3(floor(uCenter));int bx=(p.x&127)*2,bz=(p.y&127)*2;ivec3 b;b.y=int(uLayers[k])*2+(${MIN_Y});b.x=ctr.x+(((bx-ctr.x)&255)+128&255)-128;b.z=ctr.z+(((bz-ctr.z)&255)+128&255)-128;vec4 s=vec4(0);
  for(int i=0;i<8;i++){ivec3 c=b+ivec3(i&1,(i>>1)&1,i>>2);vec4 v=voxAt(c);if(v.b==0.)continue;Hit h;h.c=c;h.v=v;h.t=0.;vec3 a=vec3(0);float w=0.;for(int f=0;f<6;f++){vec3 n=vec3(0);n[f>>1]=(f&1)==0?1.:-1.;ivec3 q=c+ivec3(n);if(voxAt(q).b>0.)continue;h.n=n;vec3 al=albedoOf(h,vec3(c)+.5,6.);vec3 fp=(vec3(c)+.5+n*.52)*BS;float nl=max(dot(n,uSunDir),0.);a+=al*(irrAt(q).rgb+uSunE*nl*(nl>0.?shadowHard(fp)*cloudShadow(fp):0.))+emissionOf(h,al,true);w+=1.;}s+=vec4(w>0.?a/w:vec3(0),1.);}
@@ -104,7 +106,7 @@ vec2 toUV(vec3 v){vec4 c=uProj*vec4(v,1.);return c.xy/c.w*.5+.5;}
 bool inb(vec2 q){return all(greaterThan(q,vec2(.001)))&&all(lessThan(q,vec2(.999)));}
 vec3 prevCol(vec3 rel){vec4 c=uPVP*vec4(rel+uEye-uPrevEye,1.);vec2 q=c.xy/c.w*.5+.5;return uPrevOn>.5&&c.w>0.&&inb(q)?min(textureLod(uPrevLit,q,0.).rgb,vec3(6.)):vec3(0);}
 /* VXGI/VXAO 圓錐追蹤 */
-vec4 cone(vec3 o,vec3 d,float ap,float mx){vec4 a=vec4(0);float t=1.1;for(int i=0;i<18;i++){if(a.a>.96||t>mx)break;vec3 p=o+d*t;float dm=max(1.,t*ap);float lod=log2(dm);if(p.y>${MAX_Y+1}.)break;vec4 s=textureLod(uVx,vec3(p.x/256.,p.z/256.,(p.y-(${MIN_Y}.))/96.),max(0.,lod-1.));s*=smoothstep(124.,100.,length(p.xz-uEye.xz/BS));s=1.-pow(max(1.-s,0.),vec4(.8));a+=(1.-a.a)*s;t+=dm*.62;}return a;}
+vec4 cone(vec3 o,vec3 d,float ap,float mx){vec4 a=vec4(0);float t=1.1;for(int i=0;i<18;i++){if(a.a>.96||t>mx)break;vec3 p=o+d*t;float dm=max(1.,t*ap);float lod=log2(dm);if(p.y>${MAX_Y+1}.)break;vec4 s=textureLod(uVx,vec3(p.x/256.,p.z/256.,(p.y-(${MIN_Y}.))/${VH}.),max(0.,lod-1.));s*=smoothstep(124.,100.,length(p.xz-uEye.xz/BS));s=1.-pow(max(1.-s,0.),vec4(.8));a+=(1.-a.a)*s;t+=dm*.62;}return a;}
 float ambientOcc(vec3 P,vec3 N,vec3 wN,vec3 w,vec2 uv){
  float R=uAoR;float pr=clamp(R*uProj[1][1]*.5/max(-P.z,.4),.004,.22);vec2 asp=vec2(uRes.y/uRes.x,1.);float jt=ign(gl_FragCoord.xy,2),jr=ign(gl_FragCoord.yx+31.,6);vec3 V=normalize(-P);
 #if AO_MODE==0
@@ -168,7 +170,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);vec4 c=texelFetch(uCur,p,0),zn=texelF
 
 /* ───── 延遲光照 ───── */
 const lightPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+TRACE_LIB+BRDF+CAUSTIC+`
-uniform sampler2D uSun,uGi,uZN;uniform vec2 uGRes;uniform float uAoS,uGiK,uBleed;layout(location=1) out vec4 oX;
+uniform sampler2D uSun,uGi,uZN;uniform vec2 uGRes;uniform float uAoS,uGiK,uBleed;layout(location=1) out vec4 oX;uniform vec3 uUnder;uniform float uCave;
 vec4 giUp(Surf s,vec2 uv){vec2 f=uv*uGRes-.5;ivec2 b=ivec2(floor(f));vec2 r=fract(f);float z=linZ(s.d);vec4 a=vec4(0);float w=0.;for(int i=0;i<4;i++){ivec2 o=ivec2(i&1,i>>1),k=clamp(b+o,ivec2(0),ivec2(uGRes)-1);vec4 q=texelFetch(uZN,k,0);float g=((o.x==1?r.x:1.-r.x)*(o.y==1?r.y:1.-r.y)+.001)*(exp(-abs(q.x-z)/(.03*z+.05))*pow(max(dot(octD(q.yz),s.gn),0.),8.)+1e-4);vec4 v=texelFetch(uGi,k,0);v.a=fract(v.a)/.99;a+=v*g;w+=g;}return a/w;}
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);oX=vec4(0);if(s.cov<.002){gl_FragColor=vec4(0);return;}
  vec4 sv=texelFetch(uSun,p,0);
@@ -197,7 +199,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);oX=vec4(0);if(s.c
  vec3 gi=mix(vec3(luma(g.rgb)),g.rgb,uBleed*.72)*uGiK*mix(.45,1.,s.cav);if(s.kind==1)gi=mix(vec3(luma(gi)),gi,.45)*1.25;/* 樹葉半透明，反彈色淡一些，櫻花才不會被草地染綠 */
  /* 間接光的方向性：陰影裡也看得出法線起伏 */
  if(s.kind!=1){vec3 D=normalize(vec3(uSunDir.x*.7+.25,1.,uSunDir.z*.7+.2));vec3 Dn=normalize(D+s.gn*.4);float a=dot(s.n,Dn),b=dot(s.gn,Dn);gi*=clamp((a*.5+.62)/(b*.5+.62)*mix(1.,.55+.45*sat(dot(s.n,s.gn)),.6),.35,1.7);}
- if(below>0.)gi*=exp(-vec3(.08,.02,.016)*below);
+ gi+=uUnder*(.72+.28*s.n.y)*mix(.6,1.,s.cav);if(below>0.&&uCave<.5)gi*=exp(-vec3(.08,.02,.016)*below);
  c+=dif*gi*aoc;gl_FragColor=vec4(c+s.emi/max(s.cov,.001),s.cov);
  /* 供反射、SSSS 使用：遮蔽後的環境亮度與遮罩 */
  oX=vec4(gi*ao*s.cav,s.kind==2||s.kind==1&&s.alb.r>.5?1.:0.);}`,{...G,uSun:u(rt.sun.texture),uGi:u(null),uZN:u(null),uGRes:u(V2()),uAoS:u(1)},{LOCAL_SHADOW:1,SUN_BLUR:1});
@@ -244,9 +246,9 @@ vec3 waterIn(vec3 p,vec3 rd,out float dn){float dep=uSubY-p.y;if(dep<0.){dn=1e-5
  float k=caustics(q*.30+3.)*.75+caustics(q*.62)*.45,far=length(p-uEye),mu=dot(rd,L);float sh=shadowHard(p)*cloudShadow(p);float sf=exp(-dep*.020);
  vec3 L0=uSunE*sh*exp(-WATER_ABS*dep/L.y)*(.15+uTyn*3.0*k*sf)*(hgPhase(mu,.55)*2.6+.17);vec4 ir=(p.y/BS<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(p/BS))):vec4(0);vec3 amb=(ir.a>.5?ir.rgb:sampleSky(vec3(0,1,0),6.)*exp(-WATER_ABS*dep*1.4))*vec3(.30,.85,1.)*.62;
  return (L0*vec3(.42,.92,1.)+amb)*exp(-WATER_ABS*far)*dn;}
-vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p);float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=shadowHard(p)*cloudShadow(p),ae=0.;
+vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p)*mix(.30,1.,smoothstep(12.,150.,distance(p,uEye)));/* 近處保持清澈 */float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=shadowHard(p)*cloudShadow(p),ae=0.;
  if(s>.01&&uTyn>.01){/* 旁邊是影子的地方光束最明顯；整片空曠處少加，畫面才不會泛白 */vec3 a=normalize(cross(uSunDir,vec3(.31,.0,.95))),e=(((uFrame>>1)&1)==0?a:cross(uSunDir,a))*5.;/* 兩個方向輪流取樣，由時間累積合併 */float o=1.-.5*(shadowHard(p+e)+shadowHard(p-e));vec3 q=p*.045+vec3(uTime*.02,uTime*.008,0);
-  ae=uTyn*(.00030+.0072*smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o)))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
+  ae=uTyn*(.00006+.0066*smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o)))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
  vec3 L=uSunE*s*(dn*(mix(f,bk,.42)*4.2+.055)+ae*(min(mix(f,bk,.40)*3.4,2.2)+.30));
  vec3 q=p/BS;vec4 ir=(q.y<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(q))):vec4(0);vec3 amb=ir.a>.5?ir.rgb:sampleSky(vec3(rd.x,.35,rd.z),5.)*step(0.,q.y-1.);L+=(amb*.50+uFlash)*dn;return L*mix(vec3(1),vec3(1.25,.82,.46),uDust);}
 
@@ -294,18 +296,20 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
  if(geo){vec3 V=normalize(-s.rel);vec3 f0=mix(vec3(mix(.04,.34*uPudR,smoothstep(.075,.035,s.rough)*step(.01,uPudR))),s.alb,s.metal);float nv=abs(dot(s.n,V))+1e-3;vec2 ab=envAB(s.rough,nv);vec3 aux=texelFetch(uAux,p,0).rgb;vec3 r;
   if(uRefOn>.5){vec3 a=vec3(0);float w=0.;float z=linZ(s.d);float rr=s.rough<.05?0.:mix(1.,3.,s.rough)/uRes.y;for(int i=0;i<5;i++){vec2 o=i==0?vec2(0):vec2(i==1?1.:i==2?-1.:0.,i==3?1.:i==4?-1.:0.)*rr;vec2 q=vq+o;float k=exp(-abs(linZ(textureLod(gDep,q,0.).r)-z)/(.02*z+.05))+.001;a+=textureLod(uRef,q,0.).rgb*k;w+=k;}r=a/w;}else r=mix(sampleSky(reflect(-V,s.n),s.rough*6.),aux,.5);
   c=lit.rgb+r*(f0*ab.x+ab.y)*mix(s.cav,1.,.4);}
- vec3 sky=vec3(0);if(s.cov<.999||!geo)sky=skyFull(rd);
- vec4 cl=uCldOn>.5?textureLod(uCld,vq,0.):uCld2>.5&&(!geo||s.cov<.999)?flatCloud(rd,sky):vec4(0,0,0,1);sky=sky*cl.a+cl.rgb;if(geo&&uEye.y>250.)c=c*cl.a+cl.rgb;
+ vec3 sky=vec3(0);if(s.cov<.999||!geo)sky=skyFull(rd)*caveSky(rd);
+ vec4 cl=uCldOn>.5?textureLod(uCld,vq,0.):uCld2>.5&&(!geo||s.cov<.999)?flatCloud(rd,sky):vec4(0,0,0,1);sky=sky*cl.a+cl.rgb*caveSky(rd);if(geo&&uEye.y>250.)c=c*cl.a+cl.rgb;
+ /* 在地下大空洞裡：看不到天空和雲，遠方沉入該區的幽暗色調 */{float hall=smoothstep(.02,.07,uUnder.x+uUnder.y+uUnder.z);sky=mix(sky,uUnder*.12+sky*smoothstep(.93,.99,rd.y),hall);}
  if(uSub>.5){vec3 rel=geo?s.rel:rd*400.;c=applyFog(geo?c:vec3(0),vq,rel);if(!geo){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(c,1.);return;}
  if(geo&&uFogMode>.5){
   /* 大氣透視：遠景逐漸融入該方向的天空散射色 */
-  float ap=1.-exp(-dist*.00042*(1.+uWet));vec3 hz=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),1.);
+  float ap=1.-exp(-dist*.00027*(1.+uWet*1.6));vec3 hz=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),1.)*(1.-uCave);ap*=1.-uCave;
   if(uFroxOn>.5){vec4 f=froxSample(vq,dist);c=c*f.a+f.rgb;c=mix(c,hz,ap);}
   else if(uVolOn>.5){vec4 f=textureLod(uVol,vq,0.);c=c*f.a+f.rgb;c=mix(c,hz,ap);}
-  else{float tau=uFogMode<1.5?uFogD*uBiomeFog*dist*.0012:fogTau(uEye,rd,dist);c=mix(hz,c,exp(-tau));}
+  else{float tau=uFogMode<1.5?fogK()*dist*.0012:fogTau(uEye,rd,dist);c=mix(hz,c,exp(-tau));}
+  if(uCave>.5)c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));
   /* 視距邊緣淡出 */
   vec4 ff=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);
-  if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(uFogD*uBiomeFog+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}
+  if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}
  if(uFogMode>.5){vec4 f=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);sky=sky*mix(1.,f.a,.8)+f.rgb*.8;}
  gl_FragColor=vec4(max(mix(sky,c,geo?s.cov:0.),vec3(0)),1.);}`.replace(/VIEWD/g,'uViewD').replace('uniform sampler2D uLit','uniform float uViewD,uFarOn;uniform sampler2D uLit'),{...G,uLit:u(null),uAux:u(null),uRef:u(null),uCld:u(null),uVol:u(rt.vol.texture),uRefOn:u(1),uVolOn:u(0),uCldOn:u(0),uViewD:u(224),uFarOn:u(0),uCld2:u(0)});
 const copyPass=pass(`uniform sampler2D uCur;void main(){gl_FragColor=texture2D(uCur,vq);}`,{uCur:u(null)});

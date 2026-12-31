@@ -1,5 +1,5 @@
 const THREE=window.THREE;if(!THREE)return;
-const worldEl=$('world'),B=4,CS=16,CHUNK=CS*B,MIN_Y=-12,WORLD_H=96,MAX_Y=MIN_Y+WORLD_H-1,SEA=2,EYE=6.4;
+const worldEl=$('world'),B=4,CS=16,CHUNK=CS*B,/* 世界高度 256 格：Y -124～131。高度必須是 32 的倍數，距離場以 32 格為一組做位元運算 */MIN_Y=-124,WORLD_H=256,/* 舊版的基岩高度：地表高度的下限沿用它，舊存檔的地形才不會變 */OLD_Y=-12,MAX_Y=MIN_Y+WORLD_H-1,SEA=2,EYE=6.4;
 let renderer;try{renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance',alpha:false,stencil:false});}catch(e){$('bootmsg').textContent='瀏覽器目前無法使用顯示卡。請把 Chrome／Edge 的視窗全部關閉再重新開啟，並確認「使用圖形加速」已開啟。';return;}
 const gl=renderer.getContext();
 if(!renderer.capabilities.isWebGL2||!renderer.extensions.has('EXT_color_buffer_float')){
@@ -10,7 +10,7 @@ renderer.autoClear=false;renderer.outputColorSpace=THREE.LinearSRGBColorSpace;re
 worldEl.appendChild(renderer.domElement);
 const scene=new THREE.Scene();scene.matrixWorldAutoUpdate=true;
 const transparentScene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,1300);camera.rotation.order='YXZ';
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,2600);camera.rotation.order='YXZ';
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,clamp01=v=>clamp(v,0,1),smooth=(v,a,b)=>{const t=clamp01((v-a)/(b-a));return t*t*(3-2*t);};
 const fade=t=>t*t*(3-2*t),mix=(a,b,t)=>a+(b-a)*t;
 
@@ -98,7 +98,7 @@ const BIOMES={
  mushroom:{zh:'巨菇秘境',en:'MUSHROOM VALE',map:0x8f6a86,tint:0x8a7f90,top:BLOCK.MYCELIUM,under:BLOCK.DIRT,fog:2.2,mist:1,tree:['shroom',.5],shroom:.07}
 };
 for(const [k,b] of Object.entries(BIOMES)){b.key=k;b.tintRGB=[(b.tint>>16)&255,(b.tint>>8)&255,b.tint&255];}
-/* 地形版本：1＝1.0 版的世界（舊存檔照原樣），2＝新世界：火山、湖泊、岩柱、梯田、峽谷與高原 */let worldGen=2,chunkRev=0;
+/* 地形版本：1＝1.0 版的世界（舊存檔照原樣），2＝火山、湖泊、岩柱、梯田、峽谷與高原，3＝再加上通往地下世界的入口 */let worldGen=3,chunkRev=0;
 const colKey=(x,z)=>(x+1048576)*2097152+(z+1048576);
 let columnCache=new Map(),columnOld=new Map();
 /** 單一直行的氣候與高度；兩代快取避免逐筆淘汰的開銷 */
@@ -127,7 +127,7 @@ function baseColumn(x,z){const G2=worldGen>1,q=G2?1.45:1;
  h=mix(h,Math.min(h,SEA-2.4),riverMask);
  const volcano=special>.98&&land>.8;
  if(volcano)h+=smooth(special,.98,1.3)*7;
- h=clamp(Math.floor(h),MIN_Y+(G2?2:4),48);
+ h=clamp(Math.floor(h),OLD_Y+(G2?2:4),48);
  const ta=temp-Math.max(0,h-13)*.034;let b;
  if(h<=SEA-1)b=riverMask>.35?'river':temp<-.4?'frozen_ocean':temp>.35?'warm_ocean':'ocean';
  else if(h<=SEA+1&&riverMask<.2&&land<.9)b=temp<-.4?'snow_shore':'shore';
@@ -167,7 +167,7 @@ function volcanoShape(x,z,c){const s=volcanoNear(x,z,18);if(!s)return c;const dx
  if(d<s.rc){c.h=s.lake;c.l=d<2.4?40:4;c.v=1;c.b='volcanic';return c;}
  if(q<=0){c.h=w===2?Math.floor(volcH(s,end))-1:Math.min(s.lake,Math.floor(volcH(s,d))-1);c.l=w===2?3:1;c.v=1;c.b='volcanic';return c;}
  const rough=smooth(q,1.2,5)*(noise(x*.19+4,z*.19)*1.9+noise(x*.07,z*.07+8)*2.6),y=volcH(s,Math.max(d,s.rc+.6))+(q<2.4?0:rough);near=q<2.6||d<s.rc+2?1:0;
- if(d<s.R&&(y>c.h||q<2.6)){c.h=clamp(Math.floor(q<2.6?Math.max(y,volcH(s,d)):y),MIN_Y+4,70);c.b='volcanic';}c.v=d<s.R*.96?1:0;c.k=near;return c;}
+ if(d<s.R&&(y>c.h||q<2.6)){c.h=clamp(Math.floor(q<2.6?Math.max(y,volcH(s,d)):y),OLD_Y+4,70);c.b='volcanic';}c.v=d<s.R*.96?1:0;c.k=near;return c;}
 /** 地表方塊：火山灰、玄武岩與冷卻中的岩漿塊交錯 */
 function topBlock(x,z,c){const t=BIOMES[c.b].top;if(worldGen<2)return t;if(c.b==='volcanic'){const r=rand2(x,z,6201);if(c.k&&r<.42)return r<.24?BLOCK.MAGMA:BLOCK.OBSIDIAN;const n=noise(x*.13+9,z*.13);return n>.34?BLOCK.BLACKSTONE:n<-.52?BLOCK.GRAVEL:t;}
  if(c.h<SEA-1){const n=noise(x*.09+61,z*.09-23);return c.b==='frozen_ocean'?n>.3?BLOCK.STONE:BLOCK.GRAVEL:n>.52?BLOCK.GRAVEL:n>.42?BLOCK.STONE:n<-.62?BLOCK.CLAY:t;}
@@ -179,11 +179,24 @@ function biomeAt(x,z){return BIOMES[biomeCode(x,z)].zh;}
 function surfaceBlock(x,z){return BIOMES[column(x,z).b].top;}
 /** 洞穴：兩組 3D 雜訊的等值面交集（隧道）加上深層大空洞 */
 function caveAt(x,y,z,top){
- if(y<=MIN_Y+1||y>top)return false;
+ if(y>top)return false;
  if(top<=SEA+2&&y>top-5)return false;
  const a=noise3(x*.085,y*.12,z*.085,17);if(Math.abs(a)<.13){const b=noise3(x*.085+40,y*.12,z*.085-9,91);if(Math.abs(b)<.13)return y<top-1||a>.02;}
  return y<top-7&&noise3(x*.05,y*.09,z*.05,53)>.56;
 }
+/* ───── 深層地下（Y -13 以下）─────
+   沿用同一組洞穴雜訊，所以和上層的隧道接得起來；但只在每 4 格的格點取樣再線性內插，
+   每格成本約為逐格計算的十分之一。越深空洞越大，最底部是岩漿海。 */
+const DQ=4,DEEP_LAVA=MIN_Y+9;
+const deepN=(k,i,j,l)=>k===0?noise3(i*DQ*.085,j*DQ*.12,l*DQ*.085,17):k===1?noise3(i*DQ*.085+40,j*DQ*.12,l*DQ*.085-9,91):k===2?noise3(i*DQ*.05,j*DQ*.09,l*DQ*.05,53):noise3(i*DQ*.024+7,j*DQ*.034,l*DQ*.024-3,137);
+const deepTri=(g,u,v,w)=>{const a=g[0]+(g[1]-g[0])*u,b=g[2]+(g[3]-g[2])*u,c=g[4]+(g[5]-g[4])*u,d=g[6]+(g[7]-g[6])*u,p=a+(c-a)*w,q=b+(d-b)*w;return p+(q-p)*v;};
+const _dg=new Float32Array(8);
+function deepField(k,x,y,z){const i=Math.floor(x/DQ),j=Math.floor(y/DQ),l=Math.floor(z/DQ);for(let n=0;n<8;n++)_dg[n]=deepN(k,i+(n&1),j+(n>>1&1),l+(n>>2));return deepTri(_dg,x/DQ-i,y/DQ-j,z/DQ-l);}
+/** a、b 隧道，c 空洞，e 大型洞窟（愈深愈多） */
+function deepBlock(x,y,z,a,b,c,e,o){if(y===MIN_Y)return BLOCK.OBSIDIAN;if(o){const t=y<o.c+3&&y>o.f-4?underBlock(x,y,z,o):undefined;if(t!==undefined)return t;}
+ const g=Math.min(1,(-24-y)*.016);if(y>MIN_Y+2&&(Math.abs(a)<.12&&Math.abs(b)<.12||c>.57||g>0&&e>.60-.20*g))return y<=DEEP_LAVA?BLOCK.LAVA:0;
+ const v=rand3(x>>1,y>>1,z>>1,961);if(v>(y<-60?.980:.986))return BLOCK.DIAMOND_ORE;if(v>.964)return BLOCK.GOLD_ORE;if(v>.945)return BLOCK.IRON_ORE;if(y<-40&&v>.938)return BLOCK.EMERALD_ORE;if(v<.030)return BLOCK.COAL_ORE;
+ if(c<-.62)return BLOCK.AMETHYST;if(y<=DEEP_LAVA+4&&v>.72)return BLOCK.MAGMA;if(y<DEEP_LAVA+8&&v<.14)return BLOCK.OBSIDIAN;return y<-64&&e<-.12+.3*g?e<-.30?BLOCK.BASALT:BLOCK.BLACKSTONE:BLOCK.DEEPSLATE;}
 const strataColors=[BLOCK.TERRACOTTA,BLOCK.ORANGE_CLAY,BLOCK.TERRACOTTA,BLOCK.RED_SAND,BLOCK.ORANGE_CLAY,BLOCK.CLAY,BLOCK.TERRACOTTA,BLOCK.BRICKS];
 function groundLayer(x,y,z,top,biome){
  const b=BIOMES[biome];
@@ -203,8 +216,8 @@ function groundLayer(x,y,z,top,biome){
 function terrainBlockAt(x,y,z){
  if(y<MIN_Y)return BLOCK.AIR;
  const c=column(x,z);
- if(y===MIN_Y)return BLOCK.OBSIDIAN;
- if(y<=c.h){if(c.l&&y>c.h-c.l)return BLOCK.LAVA;if(y===c.h&&worldGen>1&&!caveAt(x,y,z,c.h))return topBlock(x,z,c);if(!(c.v&&y>c.h-10)&&caveAt(x,y,z,c.h))return y<=MIN_Y+3?BLOCK.LAVA:BLOCK.AIR;return groundLayer(x,y,z,c.h,c.b);}
+ if(y<OLD_Y)return deepBlock(x,y,z,deepField(0,x,y,z),deepField(1,x,y,z),deepField(2,x,y,z),deepField(3,x,y,z),underCol(x,z))||0;
+ if(y<=c.h){if(c.l&&y>c.h-c.l)return BLOCK.LAVA;if(y===c.h&&worldGen>1&&!caveAt(x,y,z,c.h))return topBlock(x,z,c);if(!(c.v&&y>c.h-10)&&caveAt(x,y,z,c.h))return BLOCK.AIR;return groundLayer(x,y,z,c.h,c.b);}
  return y<=SEA?(y===SEA&&(BIOMES[c.b].cold)?BLOCK.ICE:BLOCK.WATER):BLOCK.AIR;
 }
 function coordKey(x,y,z){return x+','+y+','+z;}
@@ -286,7 +299,7 @@ function villageSpec(cx,cz){
  villageCache.set(key,out);return out;
 }
 const LANDMARKS={desert:'pyramid',badlands:'pyramid',rainforest:'temple',snowfield:'igloo',snowtaiga:'igloo',icespikes:'igloo',alpine:'tower',cliffs:'tower',forest:'ruin',birch:'ruin',meadow:'tower',cherry:'shrine',pine:'ruin',flower:'shrine',marsh:'ruin',savanna:'tower',volcanic:'obelisk',mushroom:'ruin'};
-const landmarkNames={pyramid:'沙丘天守閣',temple:'雨林古寺',igloo:'雪洞神祠',tower:'五重塔',ruin:'苔庭遺跡',shrine:'貓神大社',obelisk:'火山磐座'};
+const landmarkNames={pyramid:'沙丘天守閣',temple:'雨林古寺',igloo:'雪洞神祠',tower:'五重塔',ruin:'苔庭遺跡',shrine:'貓神大社',obelisk:'火山磐座',pit:'黃泉坂',yomi:'黃泉神社'};
 function landmarkSpec(cx,cz){
  const key=chunkKey(cx,cz);if(landmarkCache.has(key))return landmarkCache.get(key);
  let out=null;
@@ -302,19 +315,29 @@ function structuresNear(x,z){
  const out=[];
  for(let vz=Math.floor((z-20)/72);vz<=Math.floor((z+20)/72);vz++)for(let vx=Math.floor((x-20)/72);vx<=Math.floor((x+20)/72);vx++){const v=villageSpec(vx,vz);if(v)out.push(v);}
  for(let vz=Math.floor((z-14)/88);vz<=Math.floor((z+14)/88);vz++)for(let vx=Math.floor((x-14)/88);vx<=Math.floor((x+14)/88);vx++){const v=landmarkSpec(vx,vz);if(v)out.push(v);}
+ if(worldGen>2)for(const s of pitsNear(x,z,x,z,16))out.push(s);
  return out;
 }
+/** 整個區塊的深層一次算好：格點雜訊先存成表，再逐格內插（結果與 deepField 相同） */
+const DGX=GW/DQ+2,DGY=Math.ceil((OLD_Y-MIN_Y)/DQ)+2;let deepBuf=null;
+function* deepGen(d,x0,z0){const i0=Math.floor(x0/DQ),l0=Math.floor(z0/DQ),j0=Math.floor(MIN_Y/DQ),G=deepBuf??[0,1,2,3].map(()=>new Float32Array(DGX*DGX*DGY));deepBuf=null;
+ for(let l=0;l<DGX;l++){for(let i=0;i<DGX;i++)for(let j=0;j<DGY;j++){const o=(l*DGX+i)*DGY+j;for(let k=0;k<4;k++)G[k][o]=deepN(k,i0+i,j0+j,l0+l);}yield;}
+ const g=[0,1,2,3].map(()=>new Float32Array(8)),p=new Float32Array(4),q=new Float32Array(4);
+ for(let z=z0;z<z0+GW;z++){for(let x=x0;x<x0+GW;x++){const i=Math.floor(x/DQ),l=Math.floor(z/DQ),u=x/DQ-i,w=z/DQ-l,U=underCol(x,z),r=((l-l0)*DGX+i-i0)*DGY,o=((z-z0)*GW+(x-x0))*WORLD_H-MIN_Y;let J=-1;
+   for(let y=MIN_Y;y<OLD_Y;y++){const j=Math.floor(y/DQ)-j0;if(j!==J){J=j;for(let k=0;k<4;k++){const F=G[k],f=n=>{const t=r+j+n,a=F[t]+(F[t+DGY]-F[t])*u,b=F[t+DGX*DGY]+(F[t+DGX*DGY+DGY]-F[t+DGX*DGY])*u;return a+(b-a)*w;};p[k]=f(0);q[k]=f(1);}}
+    const v=y/DQ-j-j0;const t=deepBlock(x,y,z,p[0]+(q[0]-p[0])*v,p[1]+(q[1]-p[1])*v,p[2]+(q[2]-p[2])*v,p[3]+(q[3]-p[3])*v,U);d[o+y]=t||(U&&y>U.f&&y<U.c?0:y>MIN_Y+3&&d[o+y-1]&&d[o+y-1]!==BLOCK.LAVA&&rand3(x,y,z,404)>.982?BLOCK.GLOW_SHROOM:0);}
+  }if(z&1)yield;}deepBuf=G;}
 function* populateGen(cx,cz){
  const map=new Grid(cx,cz),d=map.d,minX=map.x0,minZ=map.z0,maxX=minX+GW-1,maxZ=minZ+GW-1;
+ yield* deepGen(d,minX,minZ);
  for(let z=minZ;z<=maxZ;z++){yield;for(let x=minX;x<=maxX;x++){
   const c=column(x,z),b=BIOMES[c.b],top=c.h,tb=topBlock(x,z,c),o=((z-minZ)*GW+(x-minX))*WORLD_H-MIN_Y;
-  d[o+MIN_Y]=BLOCK.OBSIDIAN;
-  for(let y=MIN_Y+1;y<=top;y++)d[o+y]=c.l&&y>top-c.l?BLOCK.LAVA:!(c.v&&y>top-10)&&caveAt(x,y,z,top)?(y<=MIN_Y+3?BLOCK.LAVA:0):groundLayer(x,y,z,top,c.b);
+  for(let y=OLD_Y;y<=top;y++)d[o+y]=c.l&&y>top-c.l?BLOCK.LAVA:!(c.v&&y>top-10)&&caveAt(x,y,z,top)?0:groundLayer(x,y,z,top,c.b);
   if(worldGen>1&&d[o+top]===b.top)d[o+top]=tb;
   for(let y=top+1;y<=SEA;y++)d[o+y]=y===SEA&&b.cold?BLOCK.ICE:BLOCK.WATER;
   if(top>SEA&&d[o+top]===b.top){const p=plantAt(x,z,b);if(p)d[o+top+1]=p;}
   /* 洞穴地面的螢光菇 */
-  for(let y=MIN_Y+5;y<top-5;y++)if(d[o+y]===0&&d[o+y-1]&&d[o+y-1]!==BLOCK.LAVA&&rand3(x,y,z,404)>.986){d[o+y]=BLOCK.GLOW_SHROOM;}
+  for(let y=OLD_Y;y<top-5;y++)if(d[o+y]===0&&d[o+y-1]&&d[o+y-1]!==BLOCK.LAVA&&rand3(x,y,z,404)>.986){d[o+y]=BLOCK.GLOW_SHROOM;}
   /* 火山熔岩池 */
   if(c.b==='volcanic'&&!c.v&&top>SEA+1&&noise(x*.09+7,z*.09)>.52&&d[o+top])d[o+top]=BLOCK.LAVA;
  }}yield;
@@ -324,6 +347,8 @@ function* populateGen(cx,cz){
  for(let vz=Math.floor((minZ-20)/72);vz<=Math.floor((maxZ+20)/72);vz++)for(let vx=Math.floor((minX-20)/72);vx<=Math.floor((maxX+20)/72);vx++){const v=villageSpec(vx,vz);if(v)buildVillage(v,put,map);}yield;
  for(let vz=Math.floor((minZ-20)/88);vz<=Math.floor((maxZ+20)/88);vz++)for(let vx=Math.floor((minX-20)/88);vx<=Math.floor((maxX+20)/88);vx++){const v=landmarkSpec(vx,vz);if(v)buildLandmark(v,put,map);}
  if(worldGen>1){buildSites(minX,minZ,maxX,maxZ,put,map);yield;}
+ for(const s of pitsNear(minX,minZ,maxX,maxZ,13))buildPit(s,put,map);
+ buildUnder(map,put);yield;
  for(let oz=-1;oz<=1;oz++)for(let ox=-1;ox<=1;ox++){const edits=chunkEdits.get(chunkKey(cx+ox,cz+oz));if(edits)for(const [key,t] of edits){const [x,y,z]=blockCoordinates(key);map.set(x,y,z,t);}}
  return map;
 }

@@ -8,7 +8,7 @@ struct Params { org: vec4<i32>, ctr: vec4<i32>, sun: vec4<f32>, sun_e: vec4<f32>
 @group(0) @binding(4) var<storage, read> env: array<vec4<f32>>; // 0..511 天空 32×16，512..575 雲影 16×16，576.. 燈光
 @group(0) @binding(5) var<storage, read_write> irr: array<vec2<u32>>;
 @group(0) @binding(6) var<storage, read_write> outp: array<vec2<u32>>;
-const VH: i32 = 96;
+const VH: i32 = 256;
 const B: f32 = 4.0;
 var<private> rs: u32;
 fn rnd() -> f32 { rs = rs * 747796405u + 2891336453u; let w = ((rs >> ((rs >> 28u) + 4u)) ^ rs) * 277803737u; return f32((w >> 22u) ^ w) * 2.3283064e-10; }
@@ -40,7 +40,7 @@ fn local(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 @compute @workgroup_size(4, 4, 4)
 fn main(@builtin(global_invocation_id) g: vec3<u32>) {
-  let bi = g.z >> 4u; let t = P.tag[bi]; let l = vec3<i32>(vec3<u32>(g.x, g.y, g.z & 15u)); let w = t.xyz * 16 + l; // x、z 為世界格座標，y 為 0..95
+  let bi = g.z >> 4u; let t = P.tag[bi]; let l = vec3<i32>(vec3<u32>(g.x, g.y, g.z & 15u)); let w = t.xyz * 16 + l; // x、z 為世界格座標，y 為 0..255
   let o = bi * 4096u + u32(l.y * 256 + l.z * 16 + l.x); let ii = irr_i(w);
   if (id_at(w) != 0u) { outp[o] = vec2<u32>(0u); irr[ii] = vec2<u32>(0u); return; }
   rs = (u32(w.x) * 73856093u) ^ (u32(w.y) * 19349663u) ^ (u32(w.z) * 83492791u) ^ (u32(P.ctr.w) * 2654435761u);

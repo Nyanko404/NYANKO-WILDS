@@ -162,24 +162,29 @@ const S3=gl.getExtension('WEBGL_compressed_texture_s3tc'),RG=gl.getExtension('EX
 /** 以原生 WebGL 建立紋理陣列，再包成 three 可用的貼圖物件 */
 function rawArray(fmt,size,levels,near){const t=new THREE.DataArrayTexture(null,1,1,1),g=gl.createTexture(),A=gl.TEXTURE_2D_ARRAY;renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(A,g);gl.texStorage3D(A,levels,fmt,size,size,LAYERS);gl.texParameteri(A,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(A,gl.TEXTURE_MAG_FILTER,near?gl.NEAREST:gl.LINEAR);gl.texParameteri(A,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(A,gl.TEXTURE_WRAP_T,gl.REPEAT);if(AF)gl.texParameterf(A,AF.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(16,gl.getParameter(AF.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));const p=renderer.properties.get(t);p.__webglTexture=g;p.__webglInit=true;t.free=()=>{gl.deleteTexture(g);};t.gl=g;return t;}
 const useArr=t=>{renderer.state.activeTexture(gl.TEXTURE0);renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY,t.gl);};
+/** 配置四個紋理陣列（烘焙與讀快取共用） */
+function atlasAlloc(tile,pix){const bc=BCOK&&!pix&&tile>=64,levels=bc?Math.log2(tile)-1:Math.log2(tile)+1,es=Math.min(256,tile),F3=S3?.COMPRESSED_RGBA_S3TC_DXT5_EXT,F5=RG?.COMPRESSED_RED_GREEN_RGTC2_EXT,fm=bc?[F3,F3,F5]:[gl.RGBA8,gl.RGBA8,gl.RGBA8],arr=fm.map(f=>rawArray(f,tile,levels,pix)),em=rawArray(gl.RGBA8,es,Math.log2(es)+1,pix);return{bc,levels,es,fm,arr,em,free(){for(const t of [...arr,em])t.free();}};}
+/** 64×64 的圖磚像素轉成畫布（背包圖示用） */
+function iconFrom(ib){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),im=g.createImageData(64,64);for(let j=0;j<64;j++)for(let i=0;i<64;i++){const a=((63-j)*64+i)*4,b=(j*64+i)*4;im.data[b]=ib[a];im.data[b+1]=ib[a+1];im.data[b+2]=ib[a+2];im.data[b+3]=ib[a+3]>100?255:0;}g.putImageData(im,0,0);return c;}
 /** 每一層＝一種材質；一次只烘焙一層，避免畫面停住 */
 function* bakeGpuAtlas(tile,style){
- const pix=style==='pixel',bc=BCOK&&!pix&&tile>=64,levels=bc?Math.log2(tile)-1:Math.log2(tile)+1,es=Math.min(256,tile),opt={minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,generateMipmaps:false,depthBuffer:false};
+ const pix=style==='pixel',A=atlasAlloc(tile,pix),{bc,levels,es,fm,arr,em}=A,sink=bakeOnly?null:acSink(tile,style),opt={minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,generateMipmaps:false,depthBuffer:false};
  const rt=new THREE.WebGLMultipleRenderTargets(tile,tile,3,opt),nr=new THREE.WebGLRenderTarget(tile,tile,{...opt,type:THREE.HalfFloatType}),near={minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false};
  const er=new THREE.WebGLMultipleRenderTargets(bc?tile/4:tile,bc?tile/4:tile,3,bc?{...near,type:THREE.UnsignedIntType,format:THREE.RGBAIntegerFormat,internalFormat:'RGBA32UI'}:near),sr=new THREE.WebGLRenderTarget(es,es,near),ir=new THREE.WebGLRenderTarget(64,64,near);
- const F3=S3?.COMPRESSED_RGBA_S3TC_DXT5_EXT,F5=RG?.COMPRESSED_RED_GREEN_RGTC2_EXT,fm=bc?[F3,F3,F5]:[gl.RGBA8,gl.RGBA8,gl.RGBA8],arr=fm.map(f=>rawArray(f,tile,levels,pix)),em=rawArray(gl.RGBA8,es,Math.log2(es)+1,pix),icons=[];
+ const icons=[];let size=es*es*4+16384;for(let l=0;l<levels;l++){const s=tile>>l;size+=(bc?Math.max(1,s/4)**2*16:s*s*4)*3;}
  const hex=v=>{const c=[(v>>16)&255,(v>>8)&255,v&255].map(q=>Math.pow(q/255,2.2));return V4(...c,0);};
  const AM=atlasMats(),{un,nm,cp}=AM,enc=AM.enc[bc?1:0];nm.uniforms.uS.value=rt.texture[1];nm.uniforms.uTile.value=tile;enc.uniforms.tC.value=rt.texture[0];enc.uniforms.tS.value=rt.texture[1];enc.uniforms.tN.value=nr.texture;
  const buf=new Uint32Array(tile*tile/4),ib=new Uint8Array(64*64*4);
- for(let id=1;id<=LAYERS;id++){const m=MATDEF[id];if(!m||bakeOnly&&!bakeOnly.includes(id))continue;const U1=un,bm=AM.bm[AM.of[FAM[m[0]]]];U1.uD.value.set(FAM[m[0]],m[3],m[4],m[6]??0);U1.uC1.value.copy(hex(m[1]));U1.uC1.value.w=m[5]??0;U1.uC2.value.copy(hex(m[2]));U1.uId.value=id;
+ for(let id=1;id<=LAYERS;id++){const m=MATDEF[id];if(!m||bakeOnly&&!bakeOnly.includes(id))continue;const U1=un,bm=AM.bm[AM.of[FAM[m[0]]]];U1.uD.value.set(FAM[m[0]],m[3],m[4],m[6]??0);U1.uC1.value.copy(hex(m[1]));U1.uC1.value.w=m[5]??0;U1.uC2.value.copy(hex(m[2]));U1.uId.value=id;const pk=sink?.ok?new Uint8Array(size):null;let po=0;
   drawQuad(bm,rt);for(const t of rt.texture)genMips(t);drawQuad(nm,nr);genMips(nr.texture);
   for(let l=0;l<levels;l++){const s=tile>>l,n=bc?Math.max(1,s/4):s;enc.uniforms.uL.value=l;enc.uniforms.uS.value=s;er.viewport.set(0,0,n,n);drawQuad(enc,er);
-   for(let k=0;k<3;k++){gl.readBuffer(gl.COLOR_ATTACHMENT0+k);useArr(arr[k]);if(bc){const v=buf.subarray(0,n*n*4);gl.readPixels(0,0,n,n,gl.RGBA_INTEGER,gl.UNSIGNED_INT,v);gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,s,s,1,fm[k],new Uint8Array(v.buffer,0,n*n*16));}else gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,0,0,s,s);}gl.readBuffer(gl.COLOR_ATTACHMENT0);}
-  cp.uniforms.t.value=rt.texture[2];cp.uniforms.l.value=Math.log2(tile/es);drawQuad(cp,sr);useArr(em);gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,id-1,0,0,es,es);
-  if(isTile(id)){cp.uniforms.t.value=rt.texture[0];cp.uniforms.l.value=Math.log2(tile/64);drawQuad(cp,ir);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,ib);const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),im=g.createImageData(64,64);for(let j=0;j<64;j++)for(let i=0;i<64;i++){const a=((63-j)*64+i)*4,b=(j*64+i)*4;im.data[b]=ib[a];im.data[b+1]=ib[a+1];im.data[b+2]=ib[a+2];im.data[b+3]=ib[a+3]>100?255:0;}g.putImageData(im,0,0);icons[id]=c;}
+   for(let k=0;k<3;k++){gl.readBuffer(gl.COLOR_ATTACHMENT0+k);useArr(arr[k]);if(bc){const v=buf.subarray(0,n*n*4);gl.readPixels(0,0,n,n,gl.RGBA_INTEGER,gl.UNSIGNED_INT,v);gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,s,s,1,fm[k],new Uint8Array(v.buffer,0,n*n*16));if(pk){pk.set(new Uint8Array(v.buffer,0,n*n*16),po);po+=n*n*16;}}else{gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,l,0,0,id-1,0,0,s,s);if(pk){gl.readPixels(0,0,s,s,gl.RGBA,gl.UNSIGNED_BYTE,pk.subarray(po,po+=s*s*4));}}}gl.readBuffer(gl.COLOR_ATTACHMENT0);}
+  cp.uniforms.t.value=rt.texture[2];cp.uniforms.l.value=Math.log2(tile/es);drawQuad(cp,sr);useArr(em);gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,id-1,0,0,es,es);if(pk)gl.readPixels(0,0,es,es,gl.RGBA,gl.UNSIGNED_BYTE,pk.subarray(po,po+=es*es*4));
+  if(isTile(id)){cp.uniforms.t.value=rt.texture[0];cp.uniforms.l.value=Math.log2(tile/64);drawQuad(cp,ir);gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,ib);icons[id]=iconFrom(ib);if(pk)pk.set(ib,po);}
+  if(pk)sink.put(id,pk);
   yield id/LAYERS;}
- useArr(em);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);renderer.setRenderTarget(null);for(const o of [rt,nr,er,sr,ir])o.dispose();
- return{color:arr[0],surface:arr[1],normals:arr[2],emissive:em,icons,tile,bc,free(){for(const t of [...arr,em])t.free();}};
+ useArr(em);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);renderer.setRenderTarget(null);for(const o of [rt,nr,er,sr,ir])o.dispose();sink?.done();
+ return{color:arr[0],surface:arr[1],normals:arr[2],emissive:em,icons,tile,bc,free:A.free};
 }
 let atlasK=0,bakeOnly=null;
 /** 比較圖磚兩側的落差與內部平均落差，找出上下或左右接不起來的圖案 */
@@ -192,8 +197,11 @@ function applyAtlas(a){
  iconCache.clear();iconPixels=null;probeDirty=true;resetHistory();if(uiReady){renderHotbar();if(packOpen)renderBlockCatalog();}
 }
 /* 沒有 BC 壓縮的裝置（多半是手機）最高 256，避免塞滿記憶體 */
-function startAtlas(tile,style){atlasK=0;atlasJob=bakeGpuAtlas(Math.min(tile,renderer.capabilities.maxTextureSize,BCOK?4096:256),style);}
-function advanceAtlas(n=1){if(!atlasJob)return;for(let i=0;i<n;i++){const r=atlasJob.next();if(r.done){atlasJob=null;applyAtlas(r.value);return;}atlasK=r.value;}}
+const atlasTile=t=>Math.min(t,renderer.capabilities.maxTextureSize,BCOK?4096:256);let atlasWait=false,atlasId=0;
+/** 換材質大小或風格：有快取就讀快取，否則逐層烘焙 */
+function startAtlas(tile,style){atlasK=0;tile=atlasTile(tile);const id=++atlasId;atlasJob=bakeGpuAtlas(tile,style);atlasWait=false;
+ if(bootN===-1&&cfg.assetCache&&location.hash!=='#dev'){atlasWait=true;acProbe(tile,style).then(h=>h&&id===atlasId?acLoad(tile,style,null,()=>id===atlasId):null).then(a=>{if(!a)return;if(id!==atlasId)return a.free();atlasJob=null;atlasK=1;applyAtlas(a);}).catch(()=>{}).then(()=>{if(id===atlasId)atlasWait=false;});}}
+function advanceAtlas(n=1){if(!atlasJob||atlasWait||acS.pend>8)return;for(let i=0;i<n;i++){const r=atlasJob.next();if(r.done){atlasJob=null;applyAtlas(r.value);return;}atlasK=r.value;}}
 /* 圖示：自烘焙結果讀回單一圖磚，再畫成等角方塊 */
 const tilePixels=id=>atlasRT.icons[id]??atlasRT.icons[3];
 /** 玻璃圖示的花紋 */

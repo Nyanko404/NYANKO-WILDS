@@ -6,6 +6,7 @@ function setWeather(k,lv){weather.target=k;if(lv!==undefined)weather.level=lv;el
 /** 某點往上是否露天 */
 function skyOpen(x,y,z,n=26){const X=Math.floor(x/B),Z=Math.floor(z/B),Y=Math.floor(y/B);for(let i=0;i<n;i++)if(T_OPAQUE[getWorldBlock(X,Y+i,Z)])return false;return true;}
 function stepWeather(dt,active){
+ stepUnder(dt);
  const x=Math.floor(player.pos.x/B),z=Math.floor(player.pos.z/B),b=BIOMES[biomeCode(x,z)],K=v=>1-Math.exp(-dt*v),W=weather;
  if(active){dayClock+=dt*86400/(cfg.dayLength*60)*timeScale;if(dayClock>=86400){dayClock-=86400;day++;if(gameMode==='survival')goal('night');}wxHold-=dt;if(wxHold<=0&&wxAuto){const r=Math.random();setWeather(r<.42?'clear':r<.62?'cloudy':b.hot?(r<.86?'sand':'clear'):r<.80?(b.cold?'snow':'rain'):r<.89?'storm':r<.93?'hail':'fog');}}
  const w=WX[W.target],L=LVK[W.level],auto=wxAuto,dry=auto&&b.hot&&w.r>0&&W.target!=='sand';W.ptype=w.r?(w.p??'rain'):W.ptype;if(w.r&&b.cold&&W.ptype==='rain')W.ptype='snow';
@@ -16,7 +17,7 @@ function stepWeather(dt,active){
  W.wind=mix(W.wind,(W.target==='storm'?1.2:W.target==='sand'?2.2:snow?1.5:.7)*(w.r?L:0),K(.5));
  /* 雨停後的彩虹 */
  if(cfg.rainbow&&pr>.12&&W.rain<=.12&&rainy&&U.uDay.value>.4)W.bow=1;W.bow=Math.max(0,W.bow-dt/100);U.uRainbow.value=mix(U.uRainbow.value,cfg.rainbow&&W.bow>0?Math.min(1,W.bow*4):0,K(.6));
- U.uRainK.value=rainy?W.rain:0;U.uCloud.value=Math.min(1,W.cloud);U.uWet.value=W.wet;U.uAsh.value=W.ash;U.uMist.value=W.mist;U.uBiomeFog.value=W.fog;U.uSnowC.value=W.cover;U.uDust.value=W.dust;
+ U.uRainK.value=rainy?W.rain:0;U.uCloud.value=Math.min(1,W.cloud);U.uWet.value=W.wet;U.uAsh.value=W.ash;U.uMist.value=W.mist;U.uBiomeFog.value=W.fog;{/* 人在地底時天空照不進來：霧變淡，視線盡頭是黑暗而不是天空色 */const p=camera.position,h=column(Math.floor(p.x/B),Math.floor(p.z/B)).h,t=clamp((Math.min(h,SEA)-p.y/B-7)/14,0,1);U.uCave.value+=(t-U.uCave.value)*(Math.abs(t-U.uCave.value)>.9?1:Math.min(1,dt*2.5));}U.uSnowC.value=W.cover;U.uDust.value=W.dust;
  const an=performance.now()*.00003;U.uWind.value.set(Math.cos(an),Math.sin(an*1.3)).normalize();U.uGust.value=mix(U.uGust.value,.7+W.wind*1.3*(.75+.25*Math.sin(performance.now()*.0011))+.5*(Math.sin(performance.now()*.0004)+1)*.5,K(.8));
  wxOx+=U.uWind.value.x*U.uGust.value*dt*6;wxOz+=U.uWind.value.y*U.uGust.value*dt*6;for(const m of [wxMat,ambMat])m.uniforms.uWxO.value.set(wxOx,wxOz);
  W.flash=Math.max(0,W.flash-dt*5);
@@ -24,7 +25,7 @@ function stepWeather(dt,active){
  U.uFlash.value=W.flash*W.flash*(.6+.4*Math.sin(W.flash*40));
  const t=blendedTint(x,z);U.uTintHere.value.set(t[0]/128,t[1]/128,t[2]/128);
  const kd=W.ash>.3?2:W.target==='sand'||W.dust>.25?5:W.ptype==='snow'?1:W.ptype==='hail'?6:0,amt=W.ash>.3?.25:kd===5?W.dust*.8:W.rain*(kd===6?.45:1);wxMat.uniforms.uKind.value=kd;wxMat.uniforms.uAmt.value=Math.min(1,amt*Math.min(1.3,cfg.particles*cfg.rainAmt));wxMat.uniforms.uLv.value=L;wxMesh.visible=amt>.02&&!U.uSub.value;
- const night=U.uDay.value<.35,ff=night&&!b.cold&&!b.hot&&W.rain<.2&&!!b.tree;ambMat.uniforms.uKind.value=ff?3:4;ambMat.uniforms.uAmt.value=ff?.16*cfg.particles:.55*Math.min(1,cfg.particles)*(1-Math.min(1,W.rain));ambMesh.visible=cfg.particles>.3&&!U.uSub.value;
+ const night=U.uDay.value<.35,ff=UND.cur?UND.cur==='u_glow'||UND.cur==='u_lush':night&&!b.cold&&!b.hot&&W.rain<.2&&!!b.tree;ambMat.uniforms.uKind.value=ff?3:4;ambMat.uniforms.uAmt.value=ff?(UND.cur?.34:.16)*cfg.particles:(UND.cur?.2:.55)*Math.min(1,cfg.particles)*(1-Math.min(1,W.rain));ambMesh.visible=cfg.particles>.3&&!U.uSub.value;
  birdMat.uniforms.uBird.value.set(Math.floor(player.pos.x/220+.5)*220,Math.max(70,player.pos.y+46),Math.floor(player.pos.z/220+.5)*220,U.uDay.value>.4&&W.rain<.4&&W.dust<.2&&!b.ash?1:0);birdMat.uniforms.uFly.value=!night&&b.flower&&W.rain<.2?1:0;birdMesh.visible=cfg.particles>.3;
  if(gameStarted&&dt)weatherTouch(dt,active,kd,L);
 }

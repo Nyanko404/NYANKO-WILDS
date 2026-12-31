@@ -8,13 +8,13 @@ function boxGeo(list,flag=0){const G=new Geo(24*list.length+24);for(const it of 
   if(b>.004)for(const i of [-1,1])for(const j of [-1,1])for(const k of [-1,1]){const n=[i,j,k];put([V(n,0),V(n,1),V(n,2)],n);}}return G.build();}
 const modelCache=new Map();
 /** parts：名稱→[樞紐, boxes] */
-const modelPool=new Map(),LOD_D=[52,96];/* 換成簡化模型、停止投影的距離 */
+const modelPool=new Map(),LOD_T={low:[52,96],medium:[80,120],high:[128,168],ultra:[180,224]};/* 換成簡化模型、停止投影的距離，隨遠景精細度 */
 function makeModel(key,def){let g=modelCache.get(key);if(!g){g={};for(const [k,[pv,bx]] of Object.entries(def()))g[k]=[pv,boxGeo(bx)];LODK=.5;try{for(const [k,[,bx]] of Object.entries(def()))g[k].push(boxGeo(bx));}finally{LODK=1;}modelCache.set(key,g);}
  /* 先從物件池拿，用過的姿勢全部歸零 */const old=modelPool.get(key)?.pop();if(old){const r=old.root;r.position.set(0,0,0);r.rotation.set(0,0,0);r.scale.set(1,1,1);r.visible=true;r.userData={};for(const [k,[pv]] of Object.entries(g)){const m=old.parts[k];m.position.set(...pv);m.rotation.set(0,0,0);m.scale.set(1,1,1);m.visible=true;}setModelLod(old,0);return old;}
  const root=new THREE.Group(),parts={},lods=[];for(const [k,[pv,geo,low]] of Object.entries(g)){const m=new THREE.Mesh(geo,blockMat);m.position.set(...pv);root.add(m);parts[k]=m;m.userData.low=low;lods.push(m,geo,low);/* 由群體繪製負責，部位本身不畫 */m.layers.mask=0;}root.rotation.order='YXZ';return{root,parts,lods,lod:0,key,pl:Object.values(parts)};}
 /** 0 完整、1 簡化、2 簡化且不投影 */
 function setModelLod(o,l){if(o.lod===l)return;o.lod=l;const L=o.lods;for(let i=0;i<L.length;i+=3){L[i].geometry=l?L[i+2]:L[i+1];}}
-const lodFor=(d,l)=>d>LOD_D[1]+(l>1?-4:4)?2:d>LOD_D[0]+(l>0?-4:4)?1:0;
+const lodFor=(d,l,D=LOD_T[cfg.farLod]??LOD_T.high)=>d>D[1]+(l>1?-4:4)?2:d>D[0]+(l>0?-4:4)?1:0;
 /** 收回模型；每種最多留 8 個 */
 function freeModel(key,o){scene.remove(o.root);let L=modelPool.get(key);if(!L)modelPool.set(key,L=[]);if(L.length<8)L.push({root:o.root,parts:o.parts,lods:o.lods,lod:o.lod,key,pl:o.pl});}
 const SPECIES={
@@ -68,6 +68,7 @@ const cliffAhead=m=>{const X=Math.floor((m.x+Math.sin(m.yaw)*2.6)/B),Z=Math.floo
 let spawnT=0,lowLife=true;
 function spawnStep(dt){
  spawnLife(dt);spawnT-=dt;if(spawnT>0)return;spawnT=lowLife?.2:.6;const p=camera.position,vd=Math.min(cfg.viewDistance*.8,170),R=(l,h)=>{const a=Math.random()*6.28,r=l+Math.random()*(h-l);return[p.x+Math.cos(a)*r,p.z+Math.sin(a)*r];};
+ if(UND.cur&&p.y<-34*B){/* 地下世界的動物 */let n=0;for(const m of mobs)if(m.y<-34*B)n++;if(n<16){const [x,z]=R(24,Math.min(vd,110)),X=Math.floor(x/B),Z=Math.floor(z/B),u=underCol(X,Z);if(u&&u.f>U_LAKE&&u.c-u.f>5&&chunks.has(chunkKey(Math.floor(X/CS),Math.floor(Z/CS)))&&T_OPAQUE[getWorldBlock(X,u.f,Z)]&&passable(getWorldBlock(X,u.f+1,Z))&&!getWorldBlock(X,u.f+2,Z)){const L=UNDER[u.b].fauna,k=L[Math.random()*L.length|0];if(!(gameMode==='creative'&&SPECIES[k].hostile))addMob(k,(X+.5)*B,(u.f+1)*B+.1,(Z+.5)*B);}}}
  let an=0,ho=0;for(let i=mobs.length-1;i>=0;i--){const m=mobs[i],d=Math.hypot(m.x-p.x,m.z-p.z);if(d>vd+60||m.y<MIN_Y*B-10){removeMob(i);continue;}m.d.hostile&&m.kind!=='magma'?ho++:m.d.swim||m.d.fly||an++;}lowLife=an<14;
  if(an<28){const [x,z]=R(40,vd),bx=Math.floor(x/B),bz=Math.floor(z/B);if(chunks.has(chunkKey(Math.floor(bx/CS),Math.floor(bz/CS)))){const c=column(bx,bz),list=FAUNA[c.b];if(list&&c.h>=SEA){const k=list[Math.floor(Math.random()*list.length)];if(!(gameMode==='creative'&&SPECIES[k].hostile)){const n=k==='bear'||k==='jaguar'||k==='magma'||k==='boar'||k==='cat'?1:2+Math.floor(Math.random()*3);for(let i=0;i<n;i++){const X=x+rs()*8,Z=z+rs()*8,g=getGround(X,Z,(c.h+3)*B);if(passable(getWorldBlock(Math.floor(X/B),Math.floor(g/B),Math.floor(Z/B)))&&getWorldBlock(Math.floor(X/B),Math.floor(g/B),Math.floor(Z/B))!==BLOCK.WATER&&(k==='magma'||getWorldBlock(Math.floor(X/B),Math.floor(g/B),Math.floor(Z/B))!==BLOCK.LAVA))addMob(k,X,g+.1,Z);}}}}}
  if(gameMode==='survival'&&ho<12){const [x,z]=R(44,110),bx=Math.floor(x/B),bz=Math.floor(z/B);if(!chunks.has(chunkKey(Math.floor(bx/CS),Math.floor(bz/CS))))return;const c=column(bx,bz),night=U.uDay.value<.25;let y=null;
