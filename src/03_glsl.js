@@ -8,7 +8,7 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uSkyMap:u(null),uNoise3:u(null),uAtlasC:u(null),uAtlasN:u(null),uAtlasS:u(null),uAtlasE:u(null),uTileTexel:u(1/256),uTexLod:u(0),uNrmK:u(1.5),uPomK:u(.1),uPom:u(16),uPixelStyle:u(0),
  uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
- uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
+ uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uHallR:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
  uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
  uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uSpotK:u(V4(.885,.955,.965,.995)),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
@@ -201,7 +201,7 @@ const vec3 WATER_ABS=vec3(.046,.0165,.0125);
 uniform float uFogMode;
 /* 晴天空氣要通透：一般地區只留三成多的霧，沼澤、雨、起霧天才逐漸回到原本的濃度 */
 float fogK(){return uFogD*uBiomeFog*mix(.34,1.,smoothstep(1.4,3.2,uBiomeFog));}
-uniform vec3 uUnder;/* 地下世界各區的環境光 */uniform float uCave;/* 地底看向遠方：只有抬頭往洞口看才有天光 */
+uniform vec3 uUnder;/* 地下世界各區的環境光 */uniform float uCave,uHallR;/* 地底看向遠方：只有抬頭往洞口看才有天光 */
 float caveSky(vec3 rd){return 1.-uCave*(1.-smoothstep(.35,.9,rd.y));}
 float fogBase(float y){float h=max(y-10.,0.);return fogK()*(1.-.9*uCave)*(.00010+.00026*exp(-h*.009)+.0010*exp(-h*.03));}
 float fogI(float y0,float ry,float t,float k){float dy=ry*k,e=exp(-y0*k);return min(max(abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy,0.),t);}

@@ -3,7 +3,7 @@
    每幀從相機出發往外搜尋，把開口投影到螢幕，和目前還看得到的矩形取交集，交集是空的就不再往下走。
    概念同 Minecraft／Sodium 的洞穴剔除，再加上入口（portal）收窄。矩形一律取外框並留邊，所以只會多畫、不會少畫。
    面的編號：0 −X、1 ＋X、2 −Y、3 ＋Y、4 −Z、5 ＋Z；對面的面就是 編號^1 */
-const CC_N=12,CC_S=25,cave={on:true,far:true,sun:true,hid:[],W:0,gen:0,stamp:new Int32Array(0),r:new Float32Array(0),Q:new Int32Array(0),cnt:0,cKey:'',cC:null};
+const CC_N=12,CC_S=25,cave={on:true,far:true,deep:false,sun:true,hid:[],W:0,gen:0,stamp:new Int32Array(0),r:new Float32Array(0),Q:new Int32Array(0),cnt:0,cKey:'',cC:null};
 /* 遠景只有地表（y ≥ −12）：從更深的地方離開載入範圍，前面一定是岩石 */const CAVE_TOP=(-12-MIN_Y)>>4;
 const ccSeen=new Uint8Array(4096),ccSt=new Int16Array(4096),ccB=new Uint8Array(CC_S),ccOut=new Uint8Array(CC_N*CC_S);
 /* 一個空氣團佔 25 位元組：[碰到哪些面, 每面 4 個數字（開口的最小、最大格）] */
@@ -23,7 +23,7 @@ function caveComps(c,s){const L=c.air??(c.air=new Array(16).fill(null));if(L[s])
  return L[s]=n?ccOut.slice(0,n*CC_S):CC_NONE;}
 /** 方塊改變：該區段作廢，下一幀重算 */
 function caveEdit(c,y){if(c.air)c.air[(y-MIN_Y)>>4]=null;cave.cKey='';}
-function caveAll(){for(const c of chunks.values())c.vis=511;cave.far=cave.sun=true;}
+function caveAll(){for(const c of chunks.values())c.vis=511;cave.far=cave.sun=true;cave.deep=camera.position.y<-20*B;}
 const CDX=[-1,1,0,0,0,0],CDY=[0,0,-1,1,0,0],CDZ=[0,0,0,0,-1,1],caveM=new THREE.Matrix4(),caveR=new Float32Array(4);
 /** 把開口（外擴一格）投影到螢幕；有一角在鏡頭後面就當作整個畫面。回傳是否與 r 有交集，交集放在 caveR */
 function cavePort(f,X,Y,Z,a0,b0,a1,b1,r,k){const m=caveM.elements,g=B;let x0,x1,y0,y1,z0,z1;
@@ -38,7 +38,7 @@ function caveStep(){
  if(!cave.on||sy<0||sy>15||!c0){caveAll();return;}
  const R=Math.ceil(cfg.viewDistance/CHUNK)+2,W=2*R+1,N=W*W*16*CC_N,x0=cx-R,z0=cz-R,grid=cave.grid??=[];grid.length=0;if(cave.stamp.length!==N){cave.stamp=new Int32Array(N);cave.r=new Float32Array(N*4);cave.Q=new Int32Array(N);cave.gen=0;}
  for(let z=0;z<W;z++)for(let x=0;x<W;x++){const c=chunks.get(chunkKey(x0+x,z0+z))??null;grid.push(c);if(c)c.sv=0;}
- const {stamp,r,Q}=cave,G=++cave.gen;caveM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);let h=0,t=0,far=false;
+ const {stamp,r,Q}=cave,G=++cave.gen;caveM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);let h=0,t=0,far=false,deep=false;
  /* 起點：相機所在的那一團空氣。同一格裡沿用上次的結果；相機卡在方塊裡就當作四面都通 */
  const bx=Math.floor(px),by=Math.floor(py),bz=Math.floor(pz),ck=bx+','+by+','+bz+','+chunkRev;if(ck!==cave.cKey){const i=(bz-cz*CS)*256+(bx-cx*CS)*16+by-sy*16;ccLoad(c0,sy);if(ccSeen[i])cave.cC=CC_FULL;else{ccFlood(i);cave.cC=ccB.slice();}cave.cKey=ck;}
  const n0=((R*W+R)*16+sy)*CC_N;stamp[n0]=G;r[n0*4]=r[n0*4+1]=-1;r[n0*4+2]=r[n0*4+3]=1;Q[t++]=n0;c0.sv|=1<<sy;
@@ -46,12 +46,12 @@ function caveStep(){
   for(let f=0;f<6;f++){if(!(mask>>f&1))continue;
    /* 只能往遠離相機的方向穿過開口；相機剛好在交界面上時算在編號大的那側，兩側的條件必須互補 */if(f===0?px<X:f===1?px>=X+16:f===2?p.y/B<Y:f===3?p.y/B>=Y+16:f===4?pz<Z:pz>=Z+16)continue;
    const e=o+f*4+1,a0=A[e],b0=A[e+1],a1=A[e+2],b1=A[e+3];if(!cavePort(f,X,Y,Z,a0,b0,a1,b1,r,k))continue;
-   const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f];if(NY<0)continue;if(NY>15){far=true;continue;}const out=NX<0||NZ<0||NX>=W||NZ>=W,nc=out?null:grid[NZ*W+NX];if(!nc&&s>=CAVE_TOP)far=true;if(out)continue;
+   const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f];if(NY<0)continue;if(NY>15){far=true;continue;}const out=NX<0||NZ<0||NX>=W||NZ>=W,nc=out?null:grid[NZ*W+NX];if(!nc){if(s>=CAVE_TOP)far=true;else deep=true;}if(out||/* 沒載入的地方一律當作岩盤頂，不能從底下穿上地表 */!c&&f===3&&NY>=CAVE_TOP)continue;
    if(nc)nc.sv|=1<<NY;const T=nc?caveComps(nc,NY):CC_FULL,ns=((NZ*W+NX)*16+NY)*CC_N,g=f^1;
    for(let j=0,q=0;q<T.length;j++,q+=CC_S){if(!(T[q]>>g&1))continue;const w=q+g*4+1,A0=Math.max(a0,T[w]),B0=Math.max(b0,T[w+1]),A1=Math.min(a1,T[w+2]),B1=Math.min(b1,T[w+3]);if(A0>A1||B0>B1)continue;
     if(!cavePort(f,X,Y,Z,A0,B0,A1,B1,r,k))continue;const m=ns+j,z=m*4;if(stamp[m]!==G){stamp[m]=G;r[z]=caveR[0];r[z+1]=caveR[1];r[z+2]=caveR[2];r[z+3]=caveR[3];Q[t++]=m;}
     else{if(caveR[0]<r[z])r[z]=caveR[0];if(caveR[1]<r[z+1])r[z+1]=caveR[1];if(caveR[2]>r[z+2])r[z+2]=caveR[2];if(caveR[3]>r[z+3])r[z+3]=caveR[3];}}}}
- cave.cnt=t;cave.far=far;let hid=0;for(const c of grid){if(!c)continue;const v=c.sv;c.vis=v&255|(v>>clamp((c.deepY??MIN_Y)-MIN_Y>>4,0,15)?256:0);if(!c.vis)hid++;}cave.hidden=hid;
+ /* 地底三十格以下看不到地表遠景：載入範圍邊緣若有缺口，也不會從底下看到地面與海面 */if(p.y<-30*B)far=false;cave.cnt=t;cave.far=far;cave.deep=deep;let hid=0;for(const c of grid){if(!c)continue;const v=c.sv;c.vis=v&255|(v>>clamp((c.deepY??MIN_Y)-MIN_Y>>4,0,15)?256:0);if(!c.vis)hid++;}cave.hidden=hid;
  /* 陽光照不照得到看得見的空氣團：從它們往太陽的方向走，能通到外面才需要陰影圖 */
  let sun=far||t>1500;if(!sun){const sd=U.uSunDir.value,D=[sd.x>0?1:0,3,sd.z>0?5:4];h=0;while(h<t&&!sun){const n=Q[h++],sec=n/CC_N|0,s=sec&15,ci=sec>>4,gx=ci%W,gz=ci/W|0,c=grid[ci];if(!c)continue;const A=h===1?cave.cC:caveComps(c,s),o=h===1?0:(n-sec*CC_N)*CC_S;
    for(const f of D){if(!(A[o]>>f&1))continue;const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f],nc=grid[NZ*W+NX];if(NY>15||s>=CAVE_TOP&&(NX<0||NZ<0||NX>=W||NZ>=W||!nc)){sun=true;break;}if(NX<0||NZ<0||NX>=W||NZ>=W||!nc)continue;
@@ -61,5 +61,5 @@ function caveStep(){
 /** 主畫面開始前把看不到的東西關掉，畫完立刻還原：陰影、平面反射與探針仍看得到全部 */
 function caveHide(){const H=cave.hid;H.length=0;const off=o=>{if(o&&o.visible){o.visible=false;H.push(o);}};
  for(const c of chunks.values()){const v=c.vis??511;if(!v){off(c.solid);off(c.lava);}if(!(c.grass?.userData.dp?v:v&256))off(c.grass);for(const m of [c.water,c.glass])if(m)m.visible=v>0;}
- if(!cave.far)for(const t of farDraw)off(t.m);for(const t of farDraw)if(t.w)t.w.visible=cave.far;}
+ if(!cave.far)for(const t of farDraw)off(t.m);for(const t of farDraw)if(t.w)t.w.visible=cave.far;if(!cave.deep)for(const t of hallDraw)off(t.m);for(const t of hallDraw)if(t.w)t.w.visible=cave.deep;}
 function caveShow(){for(const o of cave.hid)o.visible=true;cave.hid.length=0;}

@@ -143,12 +143,13 @@ void main(){
  vec2 ru=clamp(uv+off,.001,.999);float zd=linZ(texture(gDep,ru).r);if(zd<zs){ru=uv;zd=linZ(texelFetch(gDep,ivec2(gl_FragCoord.xy),0).r);}
  vec3 bg=texture(uScene,ru).rgb;float thick=max(0.,(zd-zs)*dist/max(zs,.01));
  vec3 L=vec3(0);vec4 ir=uIrrOn>.5?irrSmooth(vW/BS+vec3(0,.55,0)):vec4(sampleSky(vec3(0,1,0),6.),1.);float sh=shadowHard(vW+vec3(0,.2,0))*cloudShadow(vW);
+ /* 地底的湖照不到天空：改用該區的環境光 */bool deep=vW.y<-30.*BS;if(deep){vec3 d=uUnder*.9;ir.rgb=uIrrOn>.5&&ir.a>.5?mix(ir.rgb+d*.4,d,smoothstep(50.,110.,dist)):d;sh=0.;}
  vec3 absb=WATER_ABS*mix(1.12,2.2,uMist);vec3 body=vec3(.010,.055,.058)*(ir.rgb*1.7+uSunE*sh*.24*max(uSunDir.y,.1))+mix(vec3(0),vec3(.012,.02,.004),uMist);
  vec3 tr=exp(-absb*min(thick,80.)*(under?0.:1.));vec3 refr=bg*tr+body*(1.-tr)*1.6;
  /* 反射：RTR → 平面反射 → SSR → 天空 */
  vec3 R=reflect(-V,n);if(!under&&R.y<.02&&top)R=normalize(vec3(R.x,.02+abs(R.y)*.3,R.z));
  float F=.02+.98*pow(1.-nv,5.);if(under){float k=1.-1.77*(1.-nv*nv);F=k<0.?1.:.02+.98*pow(1.-sqrt(k),5.);}
- vec3 rf;float skyV=sat(luma(ir.rgb)/max(luma(sampleSky(vec3(0,1,0),6.))*.5,.02));rf=sampleSky(R,0.)*mix(.25,1.,skyV);bool done=false;
+ vec3 rf;float skyV=sat(luma(ir.rgb)/max(luma(sampleSky(vec3(0,1,0),6.))*.5,.02));rf=sampleSky(R,0.)*mix(.25,1.,skyV);if(deep)rf=uUnder*.5;bool done=false;
  if(under){/* 從水中往上看：臨界角以內是被壓縮的天空（斯涅爾窗），以外全反射出海底 */
   rf=vec3(.012,.06,.07)*(ir.rgb*2.+.05);
 #if WATER_RT==0
@@ -176,7 +177,7 @@ void main(){
  /* 泡沫 */
  float foam=0.;if(top&&!under){float e=sat(1.-thick/2.6);float w=fbm2(vW.xz*1.3+vec2(uTime*.25,-uTime*.2));foam=smoothstep(.55,.95,e*.8+w*.55+sin(thick*3.2-uTime*1.7)*.09)*e;foam+=smoothstep(.70,.86,fbm2(vW.xz*.22+uTime*.04)+waveH(vW.xz,uTime)*.6)*.26*uGust*smoothstep(.34,.72,fbm2(vW.xz*1.9+vec2(-uTime*.12,uTime*.1)));foam+=smoothstep(.12,.9,rp.z*(.55+.9*fbm2(vW.xz*2.1-uTime*.1)));}else if(!top)foam=smoothstep(.5,.9,vnoise((abs(vN.x)>.5?vW.zy:vW.xy)*vec2(3.,.7)+vec2(0,uTime*4.5)))*.55;
  c=mix(c,vec3(.85)*(ir.rgb+uSunE*sh*.75),sat(foam)*.8);
- c=applyFog(c,uv,vRel);gl_FragColor=vec4(c,1.);
+ c=applyFog(c,uv,vRel);if(deep&&uCave>.5){c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));if(uHallR>0.)c=mix(c,uUnder*.12,smoothstep(uHallR*.6,uHallR*.95,length(vRel.xz)));}gl_FragColor=vec4(c,1.);
 }`;
 const waterMat=mat({side:THREE.DoubleSide,uniforms:uOpaque,vs:`
 attribute float waveWeight,waterDepth;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;uniform float uTime;uniform vec2 uWF;

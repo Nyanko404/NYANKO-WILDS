@@ -21,7 +21,7 @@ if(dx.on){dx.real=()=>dx.st.real>0?dx.st.real:fps;/* 顯示程式實際收到的
  dx.askFix=()=>{if(!dx.force&&!dx.lockd||dx.asked||$('dlg'))return;dx.asked=true;if(dx.lock)document.exitPointerLock();ask('DLSS 被驅動程式鎖住了','NVIDIA App 的全域設定把 DLSS 固定在某個模式，遊戲選的倍率無法使用，只能以原生解析度執行，會比較慢。要替這個遊戲建立自己的設定檔嗎？全域設定和其他遊戲都不會改變，完成後會重新開啟遊戲。','建立設定檔',()=>{if(gameStarted)saveWorld();NyankoDesk.dx('drs');});};}
 const _dz=new THREE.Matrix4().set(1,0,0,0,0,1,0,0,0,0,.5,.5,0,0,0,1),_dm=new THREE.Matrix4();
 function dxPresent(tex,unj,vw,ton,jx,jy,hand){
- const M=dxMeta,{RW,RH}=view,c=camera,s=cfg.sensitivity*(1-.72*post.zoom)*mix(1,arm.fov,.9)*.0021,e=c.matrixWorld.elements,p=c.position,P=playing()&&!photo;dx.n=dx.n%1e6+1;dx.sentT=performance.now();
+ const M=dxMeta,{RW,RH}=view,c=camera,s=cfg.sensitivity*(1-.72*post.zoom)*mix(1,arm.fov,.9)*.0021,e=c.matrixWorld.elements,p=c.position,P=playing()&&!photo;dx.n=dx.n%1e6+1;dx.sentT=performance.now();dx.flow.send(dx.n,dx.sentT);
  M.set([20261,dx.n,RW,RH,dx.W,dx.H,jx,-jy,P?1:0,ton?0:1,c.near,c.far,1/unj.elements[0],1/unj.elements[5],hand?1:0,cfg.sharpen,dx.fgN(),DX_RX[cfg.reflex]??1,cfg.lateWarp&&P&&dx.lock?1:0,cfg.vsync?1:0,0,s,cfg.invertY?-s:s,pitch,dx.sx,dx.sy,1.54,1,-1.2345678e-5,8.7654321e7]);M[79]=cfg.fpsCap&&cfg.fpsCap<dx.hz?cfg.fpsCap:0;
  for(let i=0;i<3;i++){const v=p.getComponent(i),h=Math.fround(v);M[30+i]=h;M[33+i]=v-h;M[36+i]=e[i];M[39+i]=e[4+i];M[42+i]=-e[8+i];}
  _dm.multiplyMatrices(_dz,unj);M.set(_dm.elements,61);M.set(_dm.multiply(vw).elements,45);M[77]=cfg.grain;M[78]=dx.md;M[80]=dx.lay[0];M[81]=dx.lay[1];M[82]=dx.lay[2];dxPack.uniforms.uLay.value.fromArray(dx.lay);

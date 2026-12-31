@@ -328,7 +328,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
   c=lit.rgb+r*(f0*ab.x+ab.y)*mix(s.cav,1.,.4);}
  vec3 sky=vec3(0);if(s.cov<.999||!geo)sky=skyFull(rd)*caveSky(rd);
  vec4 cl=uCldOn>.5?textureLod(uCld,vq,0.):uCld2>.5&&(!geo||s.cov<.999)?flatCloud(rd,sky):vec4(0,0,0,1);sky=sky*cl.a+cl.rgb*caveSky(rd);if(geo&&uEye.y>250.)c=c*cl.a+cl.rgb;
- /* 在地下大空洞裡：看不到天空和雲，遠方沉入該區的幽暗色調 */{float hall=smoothstep(.02,.07,uUnder.x+uUnder.y+uUnder.z);sky=mix(sky,uUnder*.12+sky*smoothstep(.93,.99,rd.y),hall);}
+ /* 在地下大空洞裡：看不到天空和雲，遠方沉入該區的幽暗色調 */{float hall=smoothstep(.02,.07,uUnder.x+uUnder.y+uUnder.z)*uCave;sky=mix(sky,uUnder*.12+sky*smoothstep(.93,.99,rd.y),hall);}
  if(uSub>.5){vec3 rel=geo?s.rel:rd*400.;c=applyFog(geo?c:vec3(0),vq,rel);if(!geo){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(c,1.);return;}
  if(geo&&uFogMode>.5){
   /* 大氣透視：遠景逐漸融入該方向的天空散射色 */
@@ -339,7 +339,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
   if(uCave>.5)c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));
   /* 視距邊緣淡出 */
   vec4 ff=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);
-  if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}
+  if(uHallR>0.){/* 地底視線盡頭沉入黑暗，看不到模型的邊界 */c=mix(c,uUnder*.12,smoothstep(uHallR*.6,uHallR*.95,length(s.rel.xz)));}else{if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}}
  if(uFogMode>.5){vec4 f=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);sky=sky*mix(1.,f.a,.8)+f.rgb*.8;}
  vec4 o=vec4(max(mix(sky,c,geo?s.cov:0.),vec3(0)),1.);if(badV(o))o=vec4(0,0,0,1);gl_FragColor=o;}`.replace(/VIEWD/g,'uViewD').replace('uniform sampler2D uLit','uniform float uViewD,uFarOn;uniform sampler2D uLit'),{...G,uLit:u(null),uAux:u(null),uRef:u(null),uCld:u(null),uVol:u(rt.vol.texture),uRefOn:u(1),uVolOn:u(0),uCldOn:u(0),uViewD:u(224),uFarOn:u(0),uCld2:u(0)});
 const copyPass=pass(`uniform sampler2D uCur;void main(){gl_FragColor=texture2D(uCur,vq);}`,{uCur:u(null)});

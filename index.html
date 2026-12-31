@@ -141,28 +141,37 @@ const dx=(()=>{const D=window.NyankoDesk,i=D?.info.dx;if(!i)return{on:false,lock
      整張離屏畫面每一幀都要合成並複製兩次，所以挑「介面＋畫布」總面積最小的；切段後相鄰像素仍然相鄰，不影響快取 */
  o.lays=(w,h)=>{let b=null,ba=1e18;for(const m of[1,-3,-2,-1,2,3]){const n=Math.abs(m),C=m>0?Math.ceil(w*3/n):w*n,R=m>0?h*n:Math.ceil(h*3/n),a=Math.max(i.w,C)*(i.h+2+R);if(C>=160&&a<ba){ba=a;b=[C,R,m];}}return b||[w*3,h,1];};
  /** 內部解析度改變（傳入三塊橫排的寬與高＋2 列附加資料）：決定排法、設定畫布，並請外殼調整離屏視窗 */
- o.size=(w,h)=>{o.lay=o.lays(w/3,h-2);[w,h]=[o.lay[0],o.lay[1]+2];renderer.setSize(w,h,false);if(o.ack>=0)o.ack=o.n;/* 換尺寸時舊的回報不再適用 */o.cv.style.width=w/k+'px';o.cv.style.height=h/k+'px';const a=Math.max(i.w,w),b=i.h+h;if(a!==o.vw||b!==o.vh){o.vw=a;o.vh=b;D.dx('size',a,b);}};
+ o.size=(w,h)=>{o.lay=o.lays(w/3,h-2);[w,h]=[o.lay[0],o.lay[1]+2];renderer.setSize(w,h,false);if(o.ack>=0)o.ack=o.n;F.reset();/* 換尺寸時舊的回報不再適用 */o.cv.style.width=w/k+'px';o.cv.style.height=h/k+'px';const a=Math.max(i.w,w),b=i.h+h;if(a!==o.vw||b!==o.vh){o.vw=a;o.vh=b;D.dx('size',a,b);}};
  /** DLSS 只接受各模式規定的解析度：依倍率選最接近的一檔。回傳 [寬,高,模式]；模式 0 表示這一幀不做 DLSS */
  const opt=(i.opt||[]).filter(q=>q[1]>15&&q[1]<i.w*.95&&q[2]<i.h*.95),LK=[[.667,3],[.58,2],[.5,1],[.333,4]];/* ov：驅動的模式覆寫，3 是由遊戲決定、4 是固定 DLAA */o.force=!!i.dlss&&(i.ov===4||!opt.length&&!!i.opt);o.lockd=!!i.dlss&&i.ov>=0&&i.ov!==3;
  o.pick=s=>{if(!i.dlss)return[Math.round(i.w*s),Math.round(i.h*s),0];if(o.force||s>.82)return[i.w,i.h,6];let b=null,bd=9;for(const [k,m] of LK){const q=opt.find(q=>q[0]===m),d=Math.abs(k-s);if(q&&d<bd){bd=d;b=q;}}return b?[b[1],b[2],b[0]]:[i.w,i.h,6];};
  /** AI 優先：內部只算一半寬高，其餘像素交給 Tensor Core。官方資料中 RTX 40／50 執行這一檔的新模型仍很快，所以「自動」只在這兩代啟用；極致與已選更低倍率時不介入 */
  o.ai=()=>!!i.dlss&&!o.force&&(cfg.dlssAi==='on'||cfg.dlssAi==='auto'&&cfg.preset!=='ultra'&&cfg.scale>.5&&cfg.scale<.82&&/RTX\s*[45]0\d0/i.test(gpuName));
  o.sc=()=>o.ai()?.5:cfg.scale;
- o.rate=f=>{f=clamp(Math.round(f),20,240);if(f!==o.rt){o.rt=f;D.dx('rate',f);}return f;};
+ o.rate=f=>{f=clamp(Math.round(o.x.r||f),20,240);if(f!==o.rt){o.rt=f;D.dx('rate',f);}return f;};
  /* 滑鼠鎖定由顯示程式負責，這裡提供相同的介面給遊戲使用 */
  const chg=()=>document.dispatchEvent(new Event('pointerlockchange')),free=()=>{if(!o.lock)return;o.lock=false;D.dx('lock',0);chg();};
  Object.defineProperty(document,'pointerLockElement',{get:()=>o.lock?o.cv:null});document.exitPointerLock=free;HTMLCanvasElement.prototype.requestPointerLock=()=>{if(!o.lock){o.lock=true;D.dx('lock',1);queueMicrotask(chg);}return Promise.resolve();};
+ /** 同時在路上的張數。畫面從算完到顯示程式回報要經過合成、複製與跨程式傳遞，固定要一二十毫秒；只准兩張在路上時，幀率就被鎖在「2÷來回時間」，顯示卡反而閒著。
+     做法和網路的 TCP Vegas 相同：來回時間沒變長代表沒有排隊，可以多送；變長代表顯示卡已經滿載，就收回，不拿延遲換幀率 */
+ const TX=new Float64Array(64),F={base:0,s:0,k:0,lost:0,last:-1,hold:false,gap:0,till:0,bad:0,up:0};o.flow=F;/* x：自動測試用來逐一放寬限制（a 在途張數、of 照舊等顯示卡、tq 照舊頻繁計時、e 收到回報就提早算、r 更新率）；c：各段計數與時間 */o.x={a:0,of:false,r:0,tq:false,e:false};o.c={ack:0,fen:0,fw:0,ren:0,js:0,lost:0,mt:null};
+ F.send=(n,t)=>{TX[n&63]=t;};F.reset=()=>{F.base=F.s=F.k=F.lost=F.gap=F.till=F.bad=0;F.last=-1;F.hold=false;o.ahead=2;};
+ F.ack=(n,t)=>{const r=t-TX[n&63],d=F.last<0?1:n-F.last;F.last=n;if(!(r>0&&r<250)||d<1)return;F.lost+=Math.min(d-1,4);o.c.lost+=d-1;F.s=F.s?F.s+(r-F.s)*.2:r;
+  /* 只有兩張在路上時不會有多餘的排隊，這時的時間才當作基準 */F.base=!F.base?r:o.ahead<=2?F.base+(F.s-F.base)*.1:Math.min(F.base,F.s);
+  if(++F.k<12)return;const q=o.ahead*(1-F.base/F.s);if(F.lost>1||q>.75){if(o.ahead>2)o.ahead--;/* 多送沒有用：隔一陣子才再試，越試越久（1～8 秒）；負擔明顯變輕就馬上再試 */F.gap=Math.min(8e3,(F.gap||500)*2);F.till=t+F.gap;F.bad=F.base;}
+  else if(F.hold&&q<.35&&(t>=F.till||F.s<F.bad*.8)){o.ahead=Math.min(5,o.ahead+1);F.up=t;}else if(o.ahead>2&&t-F.up>2e3)F.gap=0;F.k=F.lost=0;F.hold=false;};
  const C='.Escape.Digit1.Digit2.Digit3.Digit4.Digit5.Digit6.Digit7.Digit8.Digit9.Digit0.Minus.Equal.Backspace.Tab.KeyQ.KeyW.KeyE.KeyR.KeyT.KeyY.KeyU.KeyI.KeyO.KeyP.BracketLeft.BracketRight.Enter.ControlLeft.KeyA.KeyS.KeyD.KeyF.KeyG.KeyH.KeyJ.KeyK.KeyL.Semicolon.Quote.Backquote.ShiftLeft.Backslash.KeyZ.KeyX.KeyC.KeyV.KeyB.KeyN.KeyM.Comma.Period.Slash.ShiftRight.NumpadMultiply.AltLeft.Space.CapsLock.F1.F2.F3.F4.F5.F6.F7.F8.F9.F10.NumLock.ScrollLock.Numpad7.Numpad8.Numpad9.NumpadSubtract.Numpad4.Numpad5.Numpad6.NumpadAdd.Numpad1.Numpad2.Numpad3.Numpad0.NumpadDecimal....F11.F12'.split('.');
  const X={28:'NumpadEnter',29:'ControlRight',53:'NumpadDivide',56:'AltRight',71:'Home',72:'ArrowUp',73:'PageUp',75:'ArrowLeft',77:'ArrowRight',79:'End',80:'ArrowDown',81:'PageDown',82:'Insert',83:'Delete'};
  let bt=0;const mse=(t,q)=>o.cv.dispatchEvent(new (t==='wheel'?WheelEvent:MouseEvent)(t,{bubbles:true,cancelable:true,view:window,buttons:bt,clientX:cw/2,clientY:ch/2,...q}));
  /** 顯示程式送來的一行事件；鎖定滑鼠時的操作都走這裡 */
  o.input=l=>{const a=l.split(' '),t=a[0],n=a.slice(1).map(Number);
-  if(t==='A'){if(n[0]<=o.n)o.ack=n[0];/* 比目前還大的是重新載入或編號繞回前留下的 */return;}
+  if(t==='A'){if(n[0]<=o.n){o.ack=n[0];F.ack(n[0],performance.now());pace.early();}/* 比目前還大的是重新載入或編號繞回前留下的 */return;}
   if(t==='M'){o.sx+=n[0];o.sy+=n[1];if(o.lock)mse('mousemove',{movementX:n[0],movementY:n[1]});}
   else if(t==='B'){const b=1<<[0,2,1][n[0]];bt=n[1]?bt|b:bt&~b;mse(n[1]?'mousedown':'mouseup',{button:n[0]});}
   else if(t==='W')mse('wheel',{deltaY:-n[0]*100/120});
   else if(t==='K'){const c=(n[3]?X[n[2]]:C[n[2]])||'';if(c==='Escape'){if(n[0]&&!n[4])free();return;}if(c)o.cv.dispatchEvent(new KeyboardEvent(n[0]?'keydown':'keyup',{bubbles:true,cancelable:true,view:window,code:c,key:c,repeat:!!n[4],shiftKey:!!(n[5]&1),ctrlKey:!!(n[5]&2),altKey:!!(n[5]&4)}));}
   else if(t==='F'){bt=0;if(!n[0]){window.dispatchEvent(new Event('blur'));if(o.lock){o.lock=false;chg();}}}
+  else if(t==='T')try{o.c.mt=JSON.parse(l.slice(2));}catch{/* 略過 */}
   else if(t==='S')try{const q=o.st=JSON.parse(l.slice(2));/* 啟用後才問得到的上限 */if(q.fgMax>i.fgMax)i.fgMax=q.fgMax;if('fgDyn' in q)i.fgDyn=q.fgDyn;}catch{/* 格式不完整就等下一次 */}
   else if(t==='D')o.fail?.(n[0]);
   else if(t==='N')notify(l.slice(2));
@@ -1240,10 +1249,12 @@ function cutRange(r,s,c,g,m){const u=g.userData.cut;if(!u)return;const sh=m===sh
 function cutDone(r,s,c,g,m){mdOn=false;if(g.userData.cut)g.setDrawRange(0,Infinity);}
 function setCut(m){const u=m.geometry.userData.cut;if(u){m.onBeforeRender=cutRange;m.onAfterRender=cutDone;}if(u&&u[1])m.layers.enable(LAYER_CUT);else m.layers.disable(LAYER_CUT);return m;}
 /** 深層要不要建網格：人在附近，或人也到了地下。其餘區塊只建地表，省下約三分之二的頂點與記憶體 */
-const deepNeed=(c,m=0)=>{const p=camera.position,d=Math.hypot((c.cx+.5)*CHUNK-p.x,(c.cz+.5)*CHUNK-p.z);return d<112+m||p.y<(c.deepY+14)*B+m&&d<320+m;};
-let deepT=0;
+const deepNeed=(c,m=0)=>{const p=camera.position,d=Math.hypot((c.cx+.5)*CHUNK-p.x,(c.cz+.5)*CHUNK-p.z);return d<112+m||p.y<(c.deepY+14)*B+m&&d<Math.max(320,cfg.viewDistance+CHUNK*1.5)+m;};
+let deepT=0,hallRev=0;
 /** 每隔幾幀挑一個最近、該補上深層的區塊，交給背景協程慢慢建 */
-function stepDeep(){if(building||deepT++%4)return;let best=null,bd=1e9;for(const c of chunks.values())if(!c.deepOn&&deepNeed(c)){const d=(c.cx*CHUNK-camera.position.x)**2+(c.cz*CHUNK-camera.position.z)**2;if(d<bd){bd=d;best=c;}}
+/* 人在地底時深層優先於新區塊，也不再隔幀等待：眼前缺一塊岩壁就會直接看穿 */
+const deepIn=()=>camera.position.y<-20*B;
+function stepDeep(){if(building||deepT++%4&&!deepIn())return;let best=null,bd=1e9;for(const c of chunks.values())if(!c.deepOn&&deepNeed(c)){const d=(c.cx*CHUNK-camera.position.x)**2+(c.cz*CHUNK-camera.position.z)**2;if(d<bd){bd=d;best=c;}}
  if(best)building={deep:best,k:null,it:deepGenMesh(best)};}
 function* deepGenMesh(c){c.deepOn=true;yield* meshGen(c,c.cx,c.cz,bgSolid,bgGlass);buildLavaMesh(c,c.cx,c.cz);c.group.updateMatrixWorld(true);return null;}
 /** 立刻建好整個網格（玩家改變方塊時） */
@@ -1285,7 +1296,7 @@ function* meshGen(chunk,cx,cz,solidGeo,glassGeo,mask=65535){
   }if(worldGen>1)seaDecor(solidGeo,g,x,z,x0,z0,tufts);}
  Object.assign(r,{ve:solidGeo.n,ge:glassGeo.n,lights:lights.slice(n0[0]),reflectors:reflectors.slice(n0[1]),emit:emit.slice(n0[2]),doors:doors.slice(n0[3]),tufts:Float32Array.from(tufts.slice(n0[4])),leaves:leafRow(chunk,z),mir,high});for(const l of r.leaves)leaves.push(l);mir||=mir0;high=Math.max(high,high0);rows.R.push(r);yield;}
  if(kS.length)solidGeo.takeIndex(oS,kS);if(kG.length)glassGeo.takeIndex(oG,kG);
- solidGeo.deepY=(dY+.01)*B;const built=solidGeo.build();built.userData.deepY=dY*B;chunk.high=high;yield;/* 以下一次做完，中途不會留下半成品 */
+ solidGeo.deepY=(dY+.01)*B;const built=solidGeo.build();built.userData.deepY=dY*B;chunk.high=high;yield;if(!lowY&&!chunk.deepRdy){chunk.deepRdy=true;hallRev++;}/* 以下一次做完，中途不會留下半成品 */
  if(chunk.solid)chunk.solid.geometry.dispose();else{chunk.solid=new THREE.Mesh(undefined,blockMat);chunk.solid.layers.enable(LAYER_SHADOW);chunk.solid.layers.enable(LAYER_PRE);chunk.solid.matrixAutoUpdate=false;chunk.solid.userData.ch=chunk;chunk.group.add(chunk.solid);}
  chunk.solid.geometry=built;setCut(chunk.solid);chunk.lights=lights;chunk.reflectors=reflectors;chunk.emitters=chunk.emBase=emit;chunk.leaves=leaves;chunk.rows=rows;if(doors.length||chunk.doors?.length)doorsDirty=true;chunk.doors=doors;
  if(chunk.glass){glassN--;transparentScene.remove(chunk.glass);chunk.glass.geometry.dispose();chunk.glass=null;}
@@ -1382,7 +1393,7 @@ function updateChunks(force=false){
 }
 /** 每幀在時間預算內建立區塊 */
 let building=null;
-function buildChunkStep(budget=6){const t=performance.now();stepDeep();do{let job=building;if(job&&(job.deep?chunks.get(chunkKey(job.deep.cx,job.deep.cz))!==job.deep:!wanted.has(job.k)||chunks.has(job.k))){dropPart(job);job=building=null;}if(!job){job=queue.shift();if(!job)return;if(!wanted.has(job.k)||chunks.has(job.k))continue;job.it=createGen(job.x,job.z,job);building=job;}
+function buildChunkStep(budget=6){const t=performance.now();stepDeep();do{let job=building;if(job&&(job.deep?chunks.get(chunkKey(job.deep.cx,job.deep.cz))!==job.deep:!wanted.has(job.k)||chunks.has(job.k))){dropPart(job);job=building=null;}if(!job&&deepIn()){stepDeep();job=building;}if(!job){job=queue.shift();if(!job)return;if(!wanted.has(job.k)||chunks.has(job.k))continue;job.it=createGen(job.x,job.z,job);building=job;}
  const r=job.it.next();if(!r.done)continue;building=null;if(job.deep)continue;const c=r.value;chunkRev++,chunks.set(job.k,c);if(job.stale){c.air=null;c.wDirty=true;remesh(c);}if(lavaFlows.has(job.k))for(const key of lavaFlows.get(job.k).keys())queueLavaAround(...blockCoordinates(key));const flow=waterFlows.get(job.k);if(flow)for(const key of flow.keys())queueWaterAround(...blockCoordinates(key));}while(performance.now()-t<budget);}
 function getGround(x,z,fromWorldY=NaN){const bx=Math.floor(x/B),bz=Math.floor(z/B),start=Number.isFinite(fromWorldY)?Math.ceil(fromWorldY/B-1e-6)-1:heightBlock(bx,bz)+14;for(let y=start;y>=MIN_Y;y--){const id=getWorldBlock(bx,y,bz);if(passable(id))continue;if(!MODEL[id])return(y+1)*B;let h=-1;const u=x/B-bx,w=z/B-bz;for(const b of boxesAt(id,bx,y,bz))if(u>=b[0]&&u<=b[3]&&w>=b[2]&&w<=b[5])h=Math.max(h,b[4]);if(h>=0)return(y+h)*B;}return MIN_Y*B;}
 
@@ -1438,7 +1449,7 @@ function voxelUploadStep(limit=2,ms=1e9){
    每幀從相機出發往外搜尋，把開口投影到螢幕，和目前還看得到的矩形取交集，交集是空的就不再往下走。
    概念同 Minecraft／Sodium 的洞穴剔除，再加上入口（portal）收窄。矩形一律取外框並留邊，所以只會多畫、不會少畫。
    面的編號：0 −X、1 ＋X、2 −Y、3 ＋Y、4 −Z、5 ＋Z；對面的面就是 編號^1 */
-const CC_N=12,CC_S=25,cave={on:true,far:true,sun:true,hid:[],W:0,gen:0,stamp:new Int32Array(0),r:new Float32Array(0),Q:new Int32Array(0),cnt:0,cKey:'',cC:null};
+const CC_N=12,CC_S=25,cave={on:true,far:true,deep:false,sun:true,hid:[],W:0,gen:0,stamp:new Int32Array(0),r:new Float32Array(0),Q:new Int32Array(0),cnt:0,cKey:'',cC:null};
 /* 遠景只有地表（y ≥ −12）：從更深的地方離開載入範圍，前面一定是岩石 */const CAVE_TOP=(-12-MIN_Y)>>4;
 const ccSeen=new Uint8Array(4096),ccSt=new Int16Array(4096),ccB=new Uint8Array(CC_S),ccOut=new Uint8Array(CC_N*CC_S);
 /* 一個空氣團佔 25 位元組：[碰到哪些面, 每面 4 個數字（開口的最小、最大格）] */
@@ -1458,7 +1469,7 @@ function caveComps(c,s){const L=c.air??(c.air=new Array(16).fill(null));if(L[s])
  return L[s]=n?ccOut.slice(0,n*CC_S):CC_NONE;}
 /** 方塊改變：該區段作廢，下一幀重算 */
 function caveEdit(c,y){if(c.air)c.air[(y-MIN_Y)>>4]=null;cave.cKey='';}
-function caveAll(){for(const c of chunks.values())c.vis=511;cave.far=cave.sun=true;}
+function caveAll(){for(const c of chunks.values())c.vis=511;cave.far=cave.sun=true;cave.deep=camera.position.y<-20*B;}
 const CDX=[-1,1,0,0,0,0],CDY=[0,0,-1,1,0,0],CDZ=[0,0,0,0,-1,1],caveM=new THREE.Matrix4(),caveR=new Float32Array(4);
 /** 把開口（外擴一格）投影到螢幕；有一角在鏡頭後面就當作整個畫面。回傳是否與 r 有交集，交集放在 caveR */
 function cavePort(f,X,Y,Z,a0,b0,a1,b1,r,k){const m=caveM.elements,g=B;let x0,x1,y0,y1,z0,z1;
@@ -1473,7 +1484,7 @@ function caveStep(){
  if(!cave.on||sy<0||sy>15||!c0){caveAll();return;}
  const R=Math.ceil(cfg.viewDistance/CHUNK)+2,W=2*R+1,N=W*W*16*CC_N,x0=cx-R,z0=cz-R,grid=cave.grid??=[];grid.length=0;if(cave.stamp.length!==N){cave.stamp=new Int32Array(N);cave.r=new Float32Array(N*4);cave.Q=new Int32Array(N);cave.gen=0;}
  for(let z=0;z<W;z++)for(let x=0;x<W;x++){const c=chunks.get(chunkKey(x0+x,z0+z))??null;grid.push(c);if(c)c.sv=0;}
- const {stamp,r,Q}=cave,G=++cave.gen;caveM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);let h=0,t=0,far=false;
+ const {stamp,r,Q}=cave,G=++cave.gen;caveM.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);let h=0,t=0,far=false,deep=false;
  /* 起點：相機所在的那一團空氣。同一格裡沿用上次的結果；相機卡在方塊裡就當作四面都通 */
  const bx=Math.floor(px),by=Math.floor(py),bz=Math.floor(pz),ck=bx+','+by+','+bz+','+chunkRev;if(ck!==cave.cKey){const i=(bz-cz*CS)*256+(bx-cx*CS)*16+by-sy*16;ccLoad(c0,sy);if(ccSeen[i])cave.cC=CC_FULL;else{ccFlood(i);cave.cC=ccB.slice();}cave.cKey=ck;}
  const n0=((R*W+R)*16+sy)*CC_N;stamp[n0]=G;r[n0*4]=r[n0*4+1]=-1;r[n0*4+2]=r[n0*4+3]=1;Q[t++]=n0;c0.sv|=1<<sy;
@@ -1481,12 +1492,12 @@ function caveStep(){
   for(let f=0;f<6;f++){if(!(mask>>f&1))continue;
    /* 只能往遠離相機的方向穿過開口；相機剛好在交界面上時算在編號大的那側，兩側的條件必須互補 */if(f===0?px<X:f===1?px>=X+16:f===2?p.y/B<Y:f===3?p.y/B>=Y+16:f===4?pz<Z:pz>=Z+16)continue;
    const e=o+f*4+1,a0=A[e],b0=A[e+1],a1=A[e+2],b1=A[e+3];if(!cavePort(f,X,Y,Z,a0,b0,a1,b1,r,k))continue;
-   const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f];if(NY<0)continue;if(NY>15){far=true;continue;}const out=NX<0||NZ<0||NX>=W||NZ>=W,nc=out?null:grid[NZ*W+NX];if(!nc&&s>=CAVE_TOP)far=true;if(out)continue;
+   const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f];if(NY<0)continue;if(NY>15){far=true;continue;}const out=NX<0||NZ<0||NX>=W||NZ>=W,nc=out?null:grid[NZ*W+NX];if(!nc){if(s>=CAVE_TOP)far=true;else deep=true;}if(out||/* 沒載入的地方一律當作岩盤頂，不能從底下穿上地表 */!c&&f===3&&NY>=CAVE_TOP)continue;
    if(nc)nc.sv|=1<<NY;const T=nc?caveComps(nc,NY):CC_FULL,ns=((NZ*W+NX)*16+NY)*CC_N,g=f^1;
    for(let j=0,q=0;q<T.length;j++,q+=CC_S){if(!(T[q]>>g&1))continue;const w=q+g*4+1,A0=Math.max(a0,T[w]),B0=Math.max(b0,T[w+1]),A1=Math.min(a1,T[w+2]),B1=Math.min(b1,T[w+3]);if(A0>A1||B0>B1)continue;
     if(!cavePort(f,X,Y,Z,A0,B0,A1,B1,r,k))continue;const m=ns+j,z=m*4;if(stamp[m]!==G){stamp[m]=G;r[z]=caveR[0];r[z+1]=caveR[1];r[z+2]=caveR[2];r[z+3]=caveR[3];Q[t++]=m;}
     else{if(caveR[0]<r[z])r[z]=caveR[0];if(caveR[1]<r[z+1])r[z+1]=caveR[1];if(caveR[2]>r[z+2])r[z+2]=caveR[2];if(caveR[3]>r[z+3])r[z+3]=caveR[3];}}}}
- cave.cnt=t;cave.far=far;let hid=0;for(const c of grid){if(!c)continue;const v=c.sv;c.vis=v&255|(v>>clamp((c.deepY??MIN_Y)-MIN_Y>>4,0,15)?256:0);if(!c.vis)hid++;}cave.hidden=hid;
+ /* 地底三十格以下看不到地表遠景：載入範圍邊緣若有缺口，也不會從底下看到地面與海面 */if(p.y<-30*B)far=false;cave.cnt=t;cave.far=far;cave.deep=deep;let hid=0;for(const c of grid){if(!c)continue;const v=c.sv;c.vis=v&255|(v>>clamp((c.deepY??MIN_Y)-MIN_Y>>4,0,15)?256:0);if(!c.vis)hid++;}cave.hidden=hid;
  /* 陽光照不照得到看得見的空氣團：從它們往太陽的方向走，能通到外面才需要陰影圖 */
  let sun=far||t>1500;if(!sun){const sd=U.uSunDir.value,D=[sd.x>0?1:0,3,sd.z>0?5:4];h=0;while(h<t&&!sun){const n=Q[h++],sec=n/CC_N|0,s=sec&15,ci=sec>>4,gx=ci%W,gz=ci/W|0,c=grid[ci];if(!c)continue;const A=h===1?cave.cC:caveComps(c,s),o=h===1?0:(n-sec*CC_N)*CC_S;
    for(const f of D){if(!(A[o]>>f&1))continue;const NX=gx+CDX[f],NY=s+CDY[f],NZ=gz+CDZ[f],nc=grid[NZ*W+NX];if(NY>15||s>=CAVE_TOP&&(NX<0||NZ<0||NX>=W||NZ>=W||!nc)){sun=true;break;}if(NX<0||NZ<0||NX>=W||NZ>=W||!nc)continue;
@@ -1496,7 +1507,7 @@ function caveStep(){
 /** 主畫面開始前把看不到的東西關掉，畫完立刻還原：陰影、平面反射與探針仍看得到全部 */
 function caveHide(){const H=cave.hid;H.length=0;const off=o=>{if(o&&o.visible){o.visible=false;H.push(o);}};
  for(const c of chunks.values()){const v=c.vis??511;if(!v){off(c.solid);off(c.lava);}if(!(c.grass?.userData.dp?v:v&256))off(c.grass);for(const m of [c.water,c.glass])if(m)m.visible=v>0;}
- if(!cave.far)for(const t of farDraw)off(t.m);for(const t of farDraw)if(t.w)t.w.visible=cave.far;}
+ if(!cave.far)for(const t of farDraw)off(t.m);for(const t of farDraw)if(t.w)t.w.visible=cave.far;if(!cave.deep)for(const t of hallDraw)off(t.m);for(const t of hallDraw)if(t.w)t.w.visible=cave.deep;}
 function caveShow(){for(const o of cave.hid)o.visible=true;cave.hid.length=0;}
 
 /* ═════ z_lava ═════ */
@@ -1579,7 +1590,7 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uSkyMap:u(null),uNoise3:u(null),uAtlasC:u(null),uAtlasN:u(null),uAtlasS:u(null),uAtlasE:u(null),uTileTexel:u(1/256),uTexLod:u(0),uNrmK:u(1.5),uPomK:u(.1),uPom:u(16),uPixelStyle:u(0),
  uLPos:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCol:u(Array.from({length:MAX_LIGHTS},()=>V4())),uLCount:u(0),
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
- uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
+ uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uHallR:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
  uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
  uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uSpotK:u(V4(.885,.955,.965,.995)),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
@@ -1772,7 +1783,7 @@ const vec3 WATER_ABS=vec3(.046,.0165,.0125);
 uniform float uFogMode;
 /* 晴天空氣要通透：一般地區只留三成多的霧，沼澤、雨、起霧天才逐漸回到原本的濃度 */
 float fogK(){return uFogD*uBiomeFog*mix(.34,1.,smoothstep(1.4,3.2,uBiomeFog));}
-uniform vec3 uUnder;/* 地下世界各區的環境光 */uniform float uCave;/* 地底看向遠方：只有抬頭往洞口看才有天光 */
+uniform vec3 uUnder;/* 地下世界各區的環境光 */uniform float uCave,uHallR;/* 地底看向遠方：只有抬頭往洞口看才有天光 */
 float caveSky(vec3 rd){return 1.-uCave*(1.-smoothstep(.35,.9,rd.y));}
 float fogBase(float y){float h=max(y-10.,0.);return fogK()*(1.-.9*uCave)*(.00010+.00026*exp(-h*.009)+.0010*exp(-h*.03));}
 float fogI(float y0,float ry,float t,float k){float dy=ry*k,e=exp(-y0*k);return min(max(abs(dy)<1e-4?e*t:e*(1.-exp(clamp(-dy*t,-60.,60.)))/dy,0.),t);}
@@ -2007,12 +2018,13 @@ void main(){
  vec2 ru=clamp(uv+off,.001,.999);float zd=linZ(texture(gDep,ru).r);if(zd<zs){ru=uv;zd=linZ(texelFetch(gDep,ivec2(gl_FragCoord.xy),0).r);}
  vec3 bg=texture(uScene,ru).rgb;float thick=max(0.,(zd-zs)*dist/max(zs,.01));
  vec3 L=vec3(0);vec4 ir=uIrrOn>.5?irrSmooth(vW/BS+vec3(0,.55,0)):vec4(sampleSky(vec3(0,1,0),6.),1.);float sh=shadowHard(vW+vec3(0,.2,0))*cloudShadow(vW);
+ /* 地底的湖照不到天空：改用該區的環境光 */bool deep=vW.y<-30.*BS;if(deep){vec3 d=uUnder*.9;ir.rgb=uIrrOn>.5&&ir.a>.5?mix(ir.rgb+d*.4,d,smoothstep(50.,110.,dist)):d;sh=0.;}
  vec3 absb=WATER_ABS*mix(1.12,2.2,uMist);vec3 body=vec3(.010,.055,.058)*(ir.rgb*1.7+uSunE*sh*.24*max(uSunDir.y,.1))+mix(vec3(0),vec3(.012,.02,.004),uMist);
  vec3 tr=exp(-absb*min(thick,80.)*(under?0.:1.));vec3 refr=bg*tr+body*(1.-tr)*1.6;
  /* 反射：RTR → 平面反射 → SSR → 天空 */
  vec3 R=reflect(-V,n);if(!under&&R.y<.02&&top)R=normalize(vec3(R.x,.02+abs(R.y)*.3,R.z));
  float F=.02+.98*pow(1.-nv,5.);if(under){float k=1.-1.77*(1.-nv*nv);F=k<0.?1.:.02+.98*pow(1.-sqrt(k),5.);}
- vec3 rf;float skyV=sat(luma(ir.rgb)/max(luma(sampleSky(vec3(0,1,0),6.))*.5,.02));rf=sampleSky(R,0.)*mix(.25,1.,skyV);bool done=false;
+ vec3 rf;float skyV=sat(luma(ir.rgb)/max(luma(sampleSky(vec3(0,1,0),6.))*.5,.02));rf=sampleSky(R,0.)*mix(.25,1.,skyV);if(deep)rf=uUnder*.5;bool done=false;
  if(under){/* 從水中往上看：臨界角以內是被壓縮的天空（斯涅爾窗），以外全反射出海底 */
   rf=vec3(.012,.06,.07)*(ir.rgb*2.+.05);
 #if WATER_RT==0
@@ -2040,7 +2052,7 @@ void main(){
  /* 泡沫 */
  float foam=0.;if(top&&!under){float e=sat(1.-thick/2.6);float w=fbm2(vW.xz*1.3+vec2(uTime*.25,-uTime*.2));foam=smoothstep(.55,.95,e*.8+w*.55+sin(thick*3.2-uTime*1.7)*.09)*e;foam+=smoothstep(.70,.86,fbm2(vW.xz*.22+uTime*.04)+waveH(vW.xz,uTime)*.6)*.26*uGust*smoothstep(.34,.72,fbm2(vW.xz*1.9+vec2(-uTime*.12,uTime*.1)));foam+=smoothstep(.12,.9,rp.z*(.55+.9*fbm2(vW.xz*2.1-uTime*.1)));}else if(!top)foam=smoothstep(.5,.9,vnoise((abs(vN.x)>.5?vW.zy:vW.xy)*vec2(3.,.7)+vec2(0,uTime*4.5)))*.55;
  c=mix(c,vec3(.85)*(ir.rgb+uSunE*sh*.75),sat(foam)*.8);
- c=applyFog(c,uv,vRel);gl_FragColor=vec4(c,1.);
+ c=applyFog(c,uv,vRel);if(deep&&uCave>.5){c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));if(uHallR>0.)c=mix(c,uUnder*.12,smoothstep(uHallR*.6,uHallR*.95,length(vRel.xz)));}gl_FragColor=vec4(c,1.);
 }`;
 const waterMat=mat({side:THREE.DoubleSide,uniforms:uOpaque,vs:`
 attribute float waveWeight,waterDepth;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;uniform float uTime;uniform vec2 uWF;
@@ -2834,7 +2846,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
   c=lit.rgb+r*(f0*ab.x+ab.y)*mix(s.cav,1.,.4);}
  vec3 sky=vec3(0);if(s.cov<.999||!geo)sky=skyFull(rd)*caveSky(rd);
  vec4 cl=uCldOn>.5?textureLod(uCld,vq,0.):uCld2>.5&&(!geo||s.cov<.999)?flatCloud(rd,sky):vec4(0,0,0,1);sky=sky*cl.a+cl.rgb*caveSky(rd);if(geo&&uEye.y>250.)c=c*cl.a+cl.rgb;
- /* 在地下大空洞裡：看不到天空和雲，遠方沉入該區的幽暗色調 */{float hall=smoothstep(.02,.07,uUnder.x+uUnder.y+uUnder.z);sky=mix(sky,uUnder*.12+sky*smoothstep(.93,.99,rd.y),hall);}
+ /* 在地下大空洞裡：看不到天空和雲，遠方沉入該區的幽暗色調 */{float hall=smoothstep(.02,.07,uUnder.x+uUnder.y+uUnder.z)*uCave;sky=mix(sky,uUnder*.12+sky*smoothstep(.93,.99,rd.y),hall);}
  if(uSub>.5){vec3 rel=geo?s.rel:rd*400.;c=applyFog(geo?c:vec3(0),vq,rel);if(!geo){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(c,1.);return;}
  if(geo&&uFogMode>.5){
   /* 大氣透視：遠景逐漸融入該方向的天空散射色 */
@@ -2845,7 +2857,7 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
   if(uCave>.5)c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));
   /* 視距邊緣淡出 */
   vec4 ff=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);
-  if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}
+  if(uHallR>0.){/* 地底視線盡頭沉入黑暗，看不到模型的邊界 */c=mix(c,uUnder*.12,smoothstep(uHallR*.6,uHallR*.95,length(s.rel.xz)));}else{if(uFarOn>.5&&dist>420.)c=mix(hz,c,exp(-(dist-420.)*.0004*(.5+fogK()+uMist*2.+uWet)));float rim=uFarOn>.5?1000.:VIEWD;c=mix(c,hz*mix(1.,ff.a,.8)+ff.rgb*.8+uUnder*.12,smoothstep(rim*mix(.76,.62,uFarOn),rim*.98,length(s.rel.xz)));}}
  if(uFogMode>.5){vec4 f=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);sky=sky*mix(1.,f.a,.8)+f.rgb*.8;}
  vec4 o=vec4(max(mix(sky,c,geo?s.cov:0.),vec3(0)),1.);if(badV(o))o=vec4(0,0,0,1);gl_FragColor=o;}`.replace(/VIEWD/g,'uViewD').replace('uniform sampler2D uLit','uniform float uViewD,uFarOn;uniform sampler2D uLit'),{...G,uLit:u(null),uAux:u(null),uRef:u(null),uCld:u(null),uVol:u(rt.vol.texture),uRefOn:u(1),uVolOn:u(0),uCldOn:u(0),uViewD:u(224),uFarOn:u(0),uCld2:u(0)});
 const copyPass=pass(`uniform sampler2D uCur;void main(){gl_FragColor=texture2D(uCur,vq);}`,{uCur:u(null)});
@@ -3037,7 +3049,7 @@ function applyQuality(prev){
  setDef(giPass,'AO_MODE',AO_IDS[cfg.ao]);setDef(giPass,'GI_MODE',gi);setDef(giPass,'GI_RAYS',cfg.gi==='pt'?cfg.ptRays:cfg.gi==='rtgi'?Math.min(2,cfg.ptRays):1);setDef(giPass,'PT_BOUNCES',cfg.ptBounces);
  setDef(irrPass,'IRR_RAYS',cfg.giRays);setDef(lightPass,'LOCAL_SHADOW',cfg.localShadow?1:0);setDef(lightPass,'SUN_BLUR',sh===3?1:0);setDef(lightPass,'RT_CAUS',cfg.rtCaustic?1:0);setDef(lightPass,'RT_SSS',cfg.rtSss?1:0);for(const m of [froxPass,volPass,epiPass])setDef(m,'VOL_RT',cfg.rtVol&&cfg.volShadow?1:0);setDef(glassMat,'GLASS_RT',cfg.rtGlass?1:0);glDirty=true;
  setDef(reflPass,'REFL_MODE',RF_IDS[cfg.refl]);setDef(finalPass,'TONEMAP',TM_IDS[cfg.tonemap]);setDef(volPass,'EPI',cfg.fog==='epipolar'?1:0);
- setDef(waterMat,'WATER_RT',cfg.waterRt?1:0);setDef(waterMat,'WATER_SSR',cfg.refl!=='sky'&&!cfg.waterRt?1:0);setDef(farWater,'WATER_SSR',cfg.refl!=='sky'?1:0);setDef(glassRefMat,'REFL_MODE',cfg.refl==='rtr'?3:2);for(const m of [reflPass,glassRefMat])setDef(m,'REFL_BOUNCE',gi>1?3:2);U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
+ setDef(waterMat,'WATER_RT',cfg.waterRt?1:0);setDef(waterMat,'WATER_SSR',cfg.refl!=='sky'&&!cfg.waterRt?1:0);for(const m of [farWater,hallWater])setDef(m,'WATER_SSR',cfg.refl!=='sky'?1:0);setDef(glassRefMat,'REFL_MODE',cfg.refl==='rtr'?3:2);for(const m of [reflPass,glassRefMat])setDef(m,'REFL_BOUNCE',gi>1?3:2);U.uMirror.value=cfg.mirror;U.uGlassR.value=cfg.glassRefl;U.uPudR.value=cfg.puddleRefl;U.uPWave.value=cfg.puddleWave;U.uStain.value=cfg.stain;U.uPFlow.value=cfg.puddleFlow;
  const tm=temporalOn()||gi===5?1:0;for(const m of [sunPass,froxPass,volPass,cloudPass])setDef(m,'TEMPORAL',tm);
  const sr=cfg.shadowRes*2;if(sh&&(!rt.shadow||rt.shadow.width!==sr)){rt.shadow?.depthTexture.dispose();rt.shadow?.dispose();const d=new THREE.DepthTexture(sr,sr,THREE.UnsignedIntType);d.minFilter=d.magFilter=NF;rt.shadow=new THREE.WebGLRenderTarget(sr,sr,{depthTexture:d,minFilter:NF,magFilter:NF});U.uShadowMap.value=d;casAge.fill(0);}
  if(cfg.gi==='vxgi'||cfg.ao==='vxao'){if(!vxVol){vxVol=make3D(128,128,VH>>1,true);genMips(vxVol.texture);U.uVx.value=vxVol.texture;}}else if(vxVol){vxVol.dispose();vxVol=null;U.uVx.value=null;}
@@ -3161,19 +3173,21 @@ const pace={hz:60,next:0,wait:false,q:[],lat:0,eta:0,raf:0,mc:new MessageChannel
  /** 補幀設為開啟時要靠螢幕更新來排時間，所以固定同步；選單、背景分頁也走同步以省電 */
  sync(){return dx.on||cfg.vsync||cfg.frameGen==='on'||document.hidden||holding||!playing();},
  /** 這次更新要不要算圖。上限達到或超過螢幕更新率時不必限制 */
- ok(now){if(dx.on){pace.hz=dx.pace();/* 顯示程式還沒收下前兩張時先不算：多算的會被丟掉，白白佔用顯示卡。超過 80 毫秒沒有回報就照常繼續 */return dx.ack<0||dx.n-dx.ack<dx.ahead||now-dx.sentT>80;}const c=cfg.fpsCap||(window.NyankoDesk?.info.unlock&&pace.sync()?pace.hz:0);if(!c||pace.sync()&&c>=pace.hz*.97)return true;const iv=1000/c,tol=pace.sync()?500/pace.hz:.2;if(now<pace.next-tol)return false;pace.next=now-pace.next>iv*2?now+iv:pace.next+iv;return true;},
- schedule(){if(pace.sync()){if(!pace.low())pace.drop();requestAnimationFrame(pace.low()?pace.vs:frame);}else if(!pace.wait){pace.wait=true;pace.mc.port2.postMessage(0);}},
+ ok(now){if(dx.on){pace.hz=dx.pace();/* 顯示程式還沒收下的張數到了上限（dx.ahead）就先不算：多算的會被丟掉，白白佔用顯示卡。超過 80 毫秒沒有回報就照常繼續 */const go=dx.ack<0||dx.n-dx.ack<(dx.x.a||(dx.fgN()?2:dx.ahead)/* 補幀時顯示卡已經很忙，多送只會增加延遲 */)||now-dx.sentT>80;if(!go){dx.flow.hold=pace.blk=true;dx.c.ack++;}return go;}const c=cfg.fpsCap||(window.NyankoDesk?.info.unlock&&pace.sync()?pace.hz:0);if(!c||pace.sync()&&c>=pace.hz*.97)return true;const iv=1000/c,tol=pace.sync()?500/pace.hz:.2;if(now<pace.next-tol)return false;pace.next=now-pace.next>iv*2?now+iv:pace.next+iv;return true;},
+ /** 實驗（只在自動測試開啟）：被張數上限擋下後，一收到回報就先算，不等下一次更新；下一次更新只負責送出 */
+ pre:false,busy:false,early(){if(!dx.x.e||pace.pre||!pace.blk||!pace.low()||dx.n-dx.ack>=(dx.x.a||dx.ahead))return;pace.blk=false;pace.busy=true;const n=frameNo;pace.raf=performance.now();try{pace.vw();}finally{pace.busy=false;}pace.pre=frameNo!==n;},blk:false,
+ schedule(){if(pace.busy)return;if(pace.sync()){if(!pace.low())pace.drop();requestAnimationFrame(pace.low()||dx.on?pace.vs:frame);}else if(!pace.wait){pace.wait=true;pace.mc.port2.postMessage(0);}},
  /* ───── 低延遲：做法比照 NVIDIA Reflex 的原理，不讓算好的畫面在顯示卡排隊，並盡量晚一點才讀取操作 ───── */
  low:()=>(dx.on?cfg.reflex!=='off':cfg.lowLat!=='off'&&!fg.run&&cfg.frameGen!=='on')&&!holding&&playing(),
  /** 回收已完成的幀，順便量「讀取操作 → 顯示卡算完」的時間 */
  reap(now){const q=pace.q;while(q.length&&(!q[0]||gl.getSyncParameter(q[0],gl.SYNC_STATUS)===gl.SIGNALED)){const f=q.shift();if(f){if(f.t0)pace.lat+=(now-f.t0-pace.lat)*.08;gl.deleteSync(f);}}return q.length;},
- mark(t0){if(stopped||gl.isContextLost())return;const f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(f){f.t0=t0;/* 估計這一幀何時算完：顯示卡要先做完前面的 */pace.eta=Math.max(performance.now(),pace.q.length?pace.eta:0)+gpuT.ms;pace.q.push(f);}gl.flush();},
+ mark(t0){if(stopped||gl.isContextLost())return;const f=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(f){f.t0=t0;/* 估計這一幀何時算完：顯示卡要先做完前面的 */pace.eta=Math.max(performance.now(),pace.q.length?pace.eta:0)+gpuT.ms;pace.q.push(f);if(pace.q.length>8)gl.deleteSync(pace.q.shift());}gl.flush();},
  /** 同步模式：上一幀還沒算完就先等；「最低」再把開始時間往後延到剛好趕得上下一次螢幕更新 */
- vs(t){pace.raf=t;if(!pace.low()){pace.drop();frame(t);return;}pace.vw();},
- vw(){if(stopped)return;const now=performance.now(),el=now-pace.raf,per=1000/pace.hz,busy=pace.reap(now);let left=0;/* 只等到「現在開始準備，剛好接上顯示卡空出來」為止；超過 250 毫秒就不再等，以免卡死 *//* 「開啟」只保證不排隊，不犧牲幀率；「最低」才等到剛好接上 */if(el<250&&(busy>1||cfg.lowLat==='max'&&!dx.on&&busy&&now<pace.eta-sched.cpu-.4))left=.3;
+ vs(t){pace.raf=t;if(pace.pre){pace.pre=false;pace.blk=false;requestAnimationFrame(pace.vs);return;}pace.blk=false;if(!pace.low()){pace.drop();const a=performance.now(),n=frameNo;frame(t);if(dx.on&&frameNo!==n){dx.c.ren++;dx.c.js+=performance.now()-a;}return;}pace.vw();},
+ vw(){if(stopped)return;const now=performance.now(),el=now-pace.raf,per=1000/pace.hz,busy=pace.reap(now);let left=0;/* 只等到「現在開始準備，剛好接上顯示卡空出來」為止；超過 250 毫秒就不再等，以免卡死 *//* 「開啟」只保證不排隊，不犧牲幀率；「最低」才等到剛好接上 *//* DLSS 模式改由顯示程式的回報控制張數（dx.ahead）；同步物件的狀態常常晚很多才更新，再等一次只會讓顯示卡閒著 */if(el<250&&(busy>1&&(!dx.on||dx.x.of)||cfg.lowLat==='max'&&!dx.on&&busy&&now<pace.eta-sched.cpu-.4))left=.3;
   if(cfg.lowLat==='max'&&!dx.on&&!left&&gpuT.ms>0)left=per-(sched.cpu+gpuT.ms)*1.12-1.6-el;
   if(left>.25){if(left>5)setTimeout(pace.vw,left-4);else{pace.mc.port2.postMessage(1);}return;}
-  const t0=performance.now(),n=frameNo;frame(pace.raf);if(frameNo!==n)pace.mark(t0);},
+  const t0=performance.now(),n=frameNo;frame(pace.raf);if(frameNo!==n){if(dx.on){const c=dx.c;c.ren++;c.js+=performance.now()-t0;c.fw+=el;if(el>1)c.fen++;}pace.mark(t0);}},
  drop(){for(const f of pace.q)if(f)gl.deleteSync(f);pace.q.length=0;},
  /** 不同步時的迴圈：最多讓顯示卡排隊兩幀，避免工作堆積造成延遲或中斷連線 */
  pump(){pace.wait=false;if(stopped)return;if(pace.sync()){pace.schedule();return;}const now=performance.now(),q=pace.q;pace.reap(now);
@@ -3192,8 +3206,8 @@ const gpuT={ext:gl.getExtension('EXT_disjoint_timer_query_webgl2'),ms:0,sec:{},q
 function sec(name){const T=gpuT;if(!T.f)return;if(T.cur){gl.endQuery(T.ext.TIME_ELAPSED_EXT);T.cur=null;}if(name){const q=T.free.pop()??gl.createQuery();gl.beginQuery(T.ext.TIME_ELAPSED_EXT,q);T.f.push([name,q]);T.cur=q;}}
 /** 每幀開始：回收已完成的結果；不等待顯示卡 */
 function gpuBegin(){const T=gpuT;if(!T.ext||gl.isContextLost())return;while(T.q.length){const f=T.q[0],l=f[f.length-1][1];if(!gl.getQueryParameter(l,gl.QUERY_RESULT_AVAILABLE))break;T.q.shift();const bad=gl.getParameter(T.ext.GPU_DISJOINT_EXT);let s=0;const S={};for(const [n,q] of f){const v=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;s+=v;S[n]=(S[n]||0)+v;T.free.push(q);}
-  if(!bad&&s>0&&s<2000){const k=T.n++<8?.5:.12;T.ms=mix(T.ms||s,s,k);for(const n in T.sec)if(!(n in S))S[n]=0;for(const n in S)T.sec[n]=mix(T.sec[n]??S[n],S[n],k);}}
- /* 每 4～8 幀量一次就夠；查詢會和顯示卡行程同步，不能每幀做 */T.f=T.q.length<2&&(cfg.dynRes||cfg.perf||cfg.sched)&&frameNo%(cfg.perf||T.n<12?4:8)===0?[]:null;}
+  if(!bad&&s>0&&s<2000){const k=T.n++<8?.5:dx.on&&!dx.x.tq?.3:.12;T.ms=mix(T.ms||s,s,k);for(const n in T.sec)if(!(n in S))S[n]=0;for(const n in S)T.sec[n]=mix(T.sec[n]??S[n],S[n],k);}}
+ /* 每 4～8 幀量一次就夠；查詢會和顯示卡行程同步，不能每幀做 */T.f=T.q.length<2&&(cfg.dynRes||cfg.perf||cfg.sched)&&frameNo%(/* DLSS 模式要和顯示程式搶顯示卡，計時查詢放慢到剛好夠用 */dx.on&&T.n>=12&&!dx.x.tq?cfg.perf?16:40:cfg.perf||T.n<12?4:8)===0?[]:null;}
 function gpuEnd(){sec(null);if(gpuT.f?.length)gpuT.q.push(gpuT.f);gpuT.f=null;}
 /** 一次設定多個 uniform */
 function Pu(p,o){for(const k in o){const v=p.uniforms[k];if(v.value&&v.value.isVector2)v.value.set(o[k][0],o[k][1]);else v.value=o[k];}return p;}
@@ -3233,7 +3247,7 @@ function renderFrame(now,dt){
  if(cfg.sss){drawQuad(Pu(sssPass,{uCur:litTex,uAux:lit.texture[1],uDir:[1,0]}),rt.scene);drawQuad(Pu(sssPass,{uCur:rt.scene.texture,uAux:lit.texture[1],uDir:[0,1]}),rt.sss);litTex=rt.sss.texture;}
  drawQuad(Pu(reflPass,{uLit:litTex,uRefSrc:litTex,uAux:lit.texture[1]}),rt.refRaw);drawQuad(Pu(refTemporal,{uCur:rt.refRaw.texture,uHist:rt.refH[h1].texture,uOn:on,uGRes:[view.FW,view.FH]}),rt.refH[h]);
  sec('霧與雲');
- compPass.uniforms.uFarOn.value=farOn()?1:0;compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
+ compPass.uniforms.uFarOn.value=farOn()?1:0;U.uHallR.value=hallRim();compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
  const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}
@@ -3355,7 +3369,7 @@ if(dx.on){dx.real=()=>dx.st.real>0?dx.st.real:fps;/* 顯示程式實際收到的
  dx.askFix=()=>{if(!dx.force&&!dx.lockd||dx.asked||$('dlg'))return;dx.asked=true;if(dx.lock)document.exitPointerLock();ask('DLSS 被驅動程式鎖住了','NVIDIA App 的全域設定把 DLSS 固定在某個模式，遊戲選的倍率無法使用，只能以原生解析度執行，會比較慢。要替這個遊戲建立自己的設定檔嗎？全域設定和其他遊戲都不會改變，完成後會重新開啟遊戲。','建立設定檔',()=>{if(gameStarted)saveWorld();NyankoDesk.dx('drs');});};}
 const _dz=new THREE.Matrix4().set(1,0,0,0,0,1,0,0,0,0,.5,.5,0,0,0,1),_dm=new THREE.Matrix4();
 function dxPresent(tex,unj,vw,ton,jx,jy,hand){
- const M=dxMeta,{RW,RH}=view,c=camera,s=cfg.sensitivity*(1-.72*post.zoom)*mix(1,arm.fov,.9)*.0021,e=c.matrixWorld.elements,p=c.position,P=playing()&&!photo;dx.n=dx.n%1e6+1;dx.sentT=performance.now();
+ const M=dxMeta,{RW,RH}=view,c=camera,s=cfg.sensitivity*(1-.72*post.zoom)*mix(1,arm.fov,.9)*.0021,e=c.matrixWorld.elements,p=c.position,P=playing()&&!photo;dx.n=dx.n%1e6+1;dx.sentT=performance.now();dx.flow.send(dx.n,dx.sentT);
  M.set([20261,dx.n,RW,RH,dx.W,dx.H,jx,-jy,P?1:0,ton?0:1,c.near,c.far,1/unj.elements[0],1/unj.elements[5],hand?1:0,cfg.sharpen,dx.fgN(),DX_RX[cfg.reflex]??1,cfg.lateWarp&&P&&dx.lock?1:0,cfg.vsync?1:0,0,s,cfg.invertY?-s:s,pitch,dx.sx,dx.sy,1.54,1,-1.2345678e-5,8.7654321e7]);M[79]=cfg.fpsCap&&cfg.fpsCap<dx.hz?cfg.fpsCap:0;
  for(let i=0;i<3;i++){const v=p.getComponent(i),h=Math.fround(v);M[30+i]=h;M[33+i]=v-h;M[36+i]=e[i];M[39+i]=e[4+i];M[42+i]=-e[8+i];}
  _dm.multiplyMatrices(_dz,unj);M.set(_dm.elements,61);M.set(_dm.multiply(vw).elements,45);M[77]=cfg.grain;M[78]=dx.md;M[80]=dx.lay[0];M[81]=dx.lay[1];M[82]=dx.lay[2];dxPack.uniforms.uLay.value.fromArray(dx.lay);
@@ -3738,18 +3752,19 @@ function ambientEmit(dt,t){
 const FAR_R={low:[0,160,288],medium:[96,208,360],high:[160,304,460],ultra:[224,400,540]};
 const farMask=new THREE.DataTexture(new Uint8Array(64*64),64,64,THREE.RedFormat,THREE.UnsignedByteType);farMask.wrapS=farMask.wrapT=THREE.RepeatWrapping;farMask.minFilter=farMask.magFilter=THREE.NearestFilter;farMask.unpackAlignment=1;
 /* fp.xyz：以 1/8 單位存的座標；fp.w：朝向 3 位元＋所屬區塊 4＋4 位元＋上方是否有遮蔽 1 位元。fc：染色與貼圖層 */
-const farMat=mat({uniforms:{uAtlasC:blockMat.uniforms.uAtlasC,uMask:u(farMask)},vs:`attribute vec4 fp;attribute vec4 fc;uniform sampler2D uMask;varying vec3 vW,vT;flat varying vec4 vI;void main(){vec3 o=modelMatrix[3].xyz,w=fp.xyz*.125+o;int k=int(fp.w+.5);vW=w;vT=fc.rgb;vI=vec4(floor(fc.a*255.+.5),float(k&7),float(k>>11&1),0.);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
+const farMk=(M,K)=>mat({uniforms:{uAtlasC:blockMat.uniforms.uAtlasC,uMask:u(M),uHk:u(K)},vs:`attribute vec4 fp;attribute vec4 fc;uniform sampler2D uMask;varying vec3 vW,vT;flat varying vec4 vI;void main(){vec3 o=modelMatrix[3].xyz,w=fp.xyz*.125+o;int k=int(fp.w+.5);vW=w;vT=fc.rgb;vI=vec4(floor(fc.a*255.+.5),float(k&7),float(k>>11&1),0.);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
  /* 每個面都知道自己屬於哪個區塊；已有近景的整個面在這裡就收掉，像素階段不用丟棄，才能提前做深度剔除 */if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k>>3&15,k>>7&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,
- fs:COMMON+GOUT+`uniform sampler2DArray uAtlasC;varying vec3 vW,vT;flat varying vec4 vI;void main(){float id=vI.x,f=vI.y;
+ fs:COMMON+GOUT+`uniform float uHk;uniform sampler2DArray uAtlasC;varying vec3 vW,vT;flat varying vec4 vI;void main(){float id=vI.x,f=vI.y;
  vec3 n=f<.5?vec3(0,1,0):f<1.5?vec3(1,0,0):f<2.5?vec3(-1,0,0):f<3.5?vec3(0,0,1):f<4.5?vec3(0,0,-1):vec3(0,-1,0);if(f>5.5){n=normalize(cross(dFdx(vW),dFdy(vW)));if(dot(n,vW-uEye)>0.)n=-n;}
  vec3 a;float r=.92,k=0.,cv=mix(1.,.62,vI.z);
  /* 材質與近景同一張，靠 mipmap 自然變平 */vec3 q=mod(vW,${CHUNK}.)/BS,an=abs(n);vec2 uv=an.y>.5?q.xz:an.x>.5?q.zy:q.xy;vec3 g=vW/BS;vec2 gu=an.y>.5?g.xz:an.x>.5?g.zy:g.xy;vec2 d1=dFdx(gu),d2=dFdy(gu);
  bool lf=${[...new Set(Object.keys(names).map(Number).filter(i=>isFoliage(i)).map(i=>TILE_OF[i]))].map(i=>`id==${i}.`).join('||')};if(lf){d1*=2.;d2*=2.;}
  vec4 c=textureGrad(uAtlasC,vec3(uv,id-1.),d1,d2);a=c.rgb*c.rgb*(id>${T.TL_SQ-.5}?mix(vec3(1),vT*1.9922,sat(c.a*2.-1.)):vT*1.9922);vec3 e=vec3(0);if(id==${TILE_OF[BLOCK.LAVA]}.)e=vec3(2.6,.55,.04);
- if(lf){k=1.;a*=.72;n=normalize(n+vec3(0,.6,0));}gout(e,n,n,a*mix(1.,.8,vI.z),cv,r,0.,1.,k);}`});
+ if(uHk>.5){cv=.25;if(${[BLOCK.GLOWSTONE,BLOCK.SEA_LANTERN].map(i=>`id==${TILE_OF[i]}.`).join('||')})e=a*3.;}
+ if(lf){k=1.;a*=.72;n=normalize(n+vec3(0,.6,0));}gout(e,n,n,a*mix(1.,.8,vI.z),cv,r,0.,1.,k);}`}),farMat=farMk(farMask,0);
 /* 遠海：和近海用同一支水面著色器（折射、吸收、反射一致），只是沒有起伏的頂點 */
-const farWater=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,uMask:u(farMask)},vs:`attribute vec4 fp;uniform sampler2D uMask;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;void main(){vec3 o=modelMatrix[3].xyz,w=vec3(fp.x*4.+o.x,${((SEA+.9)*B).toFixed(3)},fp.y*4.+o.z);int k=int(fp.z+.5);vW=w;vFlat=w.y;vRel=w-uEye;vN=vec3(0,1,0);vWt=0.;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
- if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k&15,k>>4&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,fs:WATER_FS},{WATER_RT:0,WATER_SSR:0});
+const farWk=M=>mat({side:THREE.DoubleSide,uniforms:{...uOpaque,uMask:u(M)},vs:`attribute vec4 fp;uniform sampler2D uMask;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;void main(){vec3 o=modelMatrix[3].xyz,w=vec3(fp.x*4.+o.x,${((SEA+.9)*B).toFixed(3)}+o.y,fp.y*4.+o.z);int k=int(fp.z+.5);vW=w;vFlat=w.y;vRel=w-uEye;vN=vec3(0,1,0);vWt=0.;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);
+ if(texelFetch(uMask,(ivec2(floor(o.xz/${CHUNK}.+.5))+ivec2(k&15,k>>4&15))&63,0).r>.5)gl_Position=vec4(2.,2.,2.,1.);}`,fs:WATER_FS},{WATER_RT:0,WATER_SSR:0}),farWater=farWk(farMask);
 /** 把水面格子（每區塊 n×n 格）併成矩形；W 為 1 表示有水 */
 function farSea(W,N,C){const n=CS/C,P=[];for(let cj=0;cj<(N-2)/n;cj++)for(let ci=0;ci<(N-2)/n;ci++)for(let j=0;j<n;j++)for(let i=0;i<n;i++){const o=(cj*n+j+1)*N+ci*n+i+1;if(!W[o])continue;let w=1,h=1;while(i+w<n&&W[o+w])w++;grow:for(;j+h<n;h++)for(let a=0;a<w;a++)if(!W[o+h*N+a])break grow;for(let b=0;b<h;b++)W.fill(0,o+b*N,o+b*N+w);
   const x=(ci*n+i)*C,z=(cj*n+j)*C,X=x+w*C,Z=z+h*C,k=ci|cj<<4;P.push(x,Z,k,0,X,Z,k,0,X,z,k,0,x,z,k,0);}
@@ -3839,13 +3854,52 @@ function farStore(j,g){const k=j.l+','+j.x+','+j.z,o=farT.get(k);if(o)farDrop(o)
  let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,farWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.copy(m.position);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.visible=false;transparentScene.add(w);g.userData.sea=null;}farT.set(k,{m,w,use:farUse,l:j.l});farDirty.delete(k);farSel=1;}
 /** 玩家改了方塊：那一塊遠景等離開後重算 */
 const farEdit=(x,z)=>{const X=Math.floor(x/64)*64,Z=Math.floor(z/64)*64,k='0,'+X+','+Z;if(farT.has(k))farDirty.add(k);};
-function farReset(){farJob=null;farAt=null;farWant=[];farDraw.length=0;farDirty.clear();for(const t of farT.values())farDrop(t);farT.clear();}
+function farReset(){hallReset();farJob=null;farAt=null;farWant=[];farDraw.length=0;farDirty.clear();for(const t of farT.values())farDrop(t);farT.clear();}
 const farOn=()=>cfg.farLand&&farDraw.length>0;
-function stepFar(ms=1.2){U.uWF.value.set(cfg.viewDistance*(cfg.farLand?.55:4),cfg.viewDistance*(cfg.farLand?.85:5));if(!cfg.farLand){for(const t of farDraw)farShow(t,false);farDraw.length=0;farAt=null;return;}
+function stepFar(ms=1.2){stepHall(ms);U.uWF.value.set(cfg.viewDistance*(cfg.farLand?.55:4),cfg.viewDistance*(cfg.farLand?.85:5));if(!cfg.farLand){for(const t of farDraw)farShow(t,false);farDraw.length=0;farAt=null;return;}
  const px=player.pos.x/B,pz=player.pos.z/B;if(!farAt||farSel||Math.hypot(px-farAt[0],pz-farAt[1])>=12)farPick();
  const t=performance.now();while(performance.now()-t<ms){if(!farJob){const j=farWant.shift();if(!j)break;farJob={...j,it:j.l?farTileN(j.x,j.z,1<<j.l):farTile0(j.x,j.z)};}
   const r=farJob.it.next();if(r.done){const j=farJob;farJob=null;farStore(j,r.value);farPick();}}
  if(farMaskN!==chunkRev){farMaskN=chunkRev;const d=farMask.image.data;d.fill(0);for(const c of chunks.values())d[(c.cz&63)*64+(c.cx&63)]=255;farMask.needsUpdate=true;farSel=1;}}
+
+/* ═════ zb_hall ═════ */
+/* ───── 地下空洞的遠景 ─────
+   空洞的地板、頂板只由 (x,z) 決定，所以載入範圍外也能先算出模型，和近處的真方塊無縫接上。
+   每塊 64 格見方；近的 1 格精度，遠的 2 格精度。只有人在地底、而且看得到載入範圍外的深處時才畫。 */
+const HALL_R={low:140,medium:170,high:205,ultra:240},hallMask=farMask.clone();hallMask.image={data:new Uint8Array(4096),width:64,height:64};
+const hallMat=farMk(hallMask,1),hallWater=farWk(hallMask),hallT=new Map(),hallDraw=[];let hallJob=null,hallWant=[],hallAt=null,hallN='',hallSel=false;
+const hallRad=()=>HALL_R[cfg.farLand?cfg.farLod:'low']??HALL_R.high,hallIn=()=>player.pos.y<-14*B,hallBusy=()=>!!(hallJob||hallWant.length);
+/** 視線盡頭的距離（世界單位）；不在深處時為 0，維持地表的淡出方式 */
+const hallRim=()=>camera.position.y<-30*B&&U.uCave.value>.5?hallDraw.length?hallRad()*B:cfg.viewDistance:0;
+function* hallTile(X0,Z0,C){const N=64/C+2,x0=X0-C,z0=Z0-C,U_=new Array(N*N),G=new FarGeo(),W=new Uint8Array(N*N),cpc=CS/C,nb=[1,-1,N,-N];let t=performance.now(),any=false;const tick=()=>performance.now()-t>.6;
+ for(let j=0,o=0;j<N;j++)for(let i=0;i<N;i++,o++){const q=underCol(x0+i*C,z0+j*C);U_[o]=q;if(q)any=true;if((i&15)===15&&tick()){yield;t=performance.now();}}
+ if(!any)return null;const tl=(l,b)=>TINTED[l]?0x808080:T_T[b]??T_W;
+ for(let j=1;j<N-1;j++){for(let i=1;i<N-1;i++){const o=j*N+i,u=U_[o],lx=(i-1)*C,lz=(j-1)*C,x=x0+i*C,z=z0+j*C,cw=((i-1)/cpc|0)<<3|((j-1)/cpc|0)<<7,b=u&&UNDER[u.b];
+   const face=(f,y0,y1,id)=>{const l=faceTile(id,f===0?FACE_Y:f===5?[0,-1,0]:FACE_X);G.box(f,lx,y0,lz,lx+C,y1,lz+C,cw,tl(l,id),l);};
+   if(u){face(0,u.f,u.f+1,underBlock(x,u.f,z,u));face(5,u.c,u.c+1,underBlock(x,u.c,z,u));
+    if(u.w>u.f){if(u.b==='u_inferno')face(0,u.w,u.w+1,BLOCK.LAVA);else if(u.b==='u_ice')face(0,u.w,u.w+1,BLOCK.ICE);else W[o]=1;}}
+   /* 側面：這一格的岩石露給隔壁空洞的部分。塊的邊緣多墊一段，不同精度相鄰時不會露縫 */
+   for(let d=0;d<4;d++){const p=U_[o+nb[d]];if(!p)continue;const edge=d===0?i===N-2:d===1?i===1:d===2?j===N-2:j===1,s=edge?C*2:0;
+    if(!u){face(d+1,p.f+1-s,p.c+s,BLOCK.DEEPSLATE);continue;}const a=Math.min(p.f,edge?u.f-s:p.f),e=Math.max(p.c,edge?u.c+s:p.c);if(a<u.f){face(d+1,u.f,u.f+1,underBlock(x,u.f,z,u));if(a+1<u.f)face(d+1,a+1,u.f,b.under);}if(e>u.c)face(d+1,u.c,e,b.roof);}
+  }if(tick()){yield;t=performance.now();}}
+ yield;if(!G.n)return null;const g=yield* G.build();g.userData.sea=farSea(W,N,C);return g;}
+function hallDrop(t){if(t.m){scene.remove(t.m);t.m.geometry.dispose();}if(t.w){transparentScene.remove(t.w);t.w.geometry.dispose();}}
+function hallStore(j,g){const k=j.x+','+j.z,o=hallT.get(k);if(o)hallDrop(o);if(!g){hallT.set(k,{m:null,w:null,C:j.C});return;}const s=32*B,[a,b]=g.userData.y,m=new THREE.Mesh(g,hallMat);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,(a+b)/2,s),Math.hypot(s,s,(b-a)/2));
+ m.position.set(j.x*B,0,j.z*B);m.renderOrder=5;m.matrixAutoUpdate=false;m.updateMatrix();m.updateMatrixWorld(true);m.visible=false;m.userData.S=s*2;m.onBeforeRender=farRange;m.onAfterRender=farRangeEnd;scene.add(m);
+ let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,hallWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.set(j.x*B,(U_LAKE-SEA)*B,j.z*B);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.visible=false;transparentScene.add(w);g.userData.sea=null;}
+ hallT.set(k,{m,w,C:j.C});}
+function hallPick(){const R=hallRad(),px=player.pos.x/B,pz=player.pos.z/B,s=64,W=[],near=cfg.viewDistance/B+32,D=(x,z)=>Math.hypot(Math.max(x-px,0,px-x-s),Math.max(z-pz,0,pz-z-s));
+ for(const t of hallDraw)farShow(t,false);hallDraw.length=0;
+ for(let z=Math.floor((pz-R)/s)*s;z<=pz+R;z+=s)for(let x=Math.floor((px-R)/s)*s;x<=px+R;x+=s){const d=D(x,z);if(d>=R)continue;const t=hallT.get(x+','+z);let full=true;for(let j=0;j<4&&full;j++)for(let i=0;i<4;i++)if(!chunks.get(chunkKey(x/CS+i,z/CS+j))?.deepRdy){full=false;break;}
+  const C=d<near?1:2;/* 先有粗的就先畫，靠近再換細的；離開一段距離才換回粗的 */if(!t||t.C>C||t.C<C&&d>near+48)W.push({x,z,C,p:d+(t?500:0)});if(t?.m&&!full){farShow(t,true);hallDraw.push(t);}}
+ hallWant=W.sort((a,b)=>a.p-b.p);for(const [k,t] of hallT){const [x,z]=k.split(',').map(Number);if(D(x,z)>R+96){hallDrop(t);hallT.delete(k);}}hallAt=[px,pz];hallSel=false;}
+function hallReset(){hallJob=null;hallWant=[];hallAt=null;hallN='';hallDraw.length=0;for(const t of hallT.values())hallDrop(t);hallT.clear();}
+/** 每幀呼叫：人在地面時只做一次判斷就離開 */
+function stepHall(ms){if(!hallIn()){if(hallT.size&&player.pos.y>8*B)hallReset();else if(hallDraw.length){for(const t of hallDraw)farShow(t,false);hallDraw.length=0;hallAt=null;}return;}
+ const n=chunkRev+','+hallRev;if(n!==hallN){hallN=n;const d=hallMask.image.data;d.fill(0);for(const c of chunks.values())if(c.deepRdy)d[(c.cz&63)*64+(c.cx&63)]=255;hallMask.needsUpdate=true;hallSel=true;}
+ if(!hallAt||hallSel||Math.hypot(player.pos.x/B-hallAt[0],player.pos.z/B-hallAt[1])>=8)hallPick();
+ const t=performance.now();while(performance.now()-t<ms){if(!hallJob){const j=hallWant.shift();if(!j)break;hallJob={...j,it:hallTile(j.x,j.z,j.C)};}
+  const r=hallJob.it.next();if(r.done){const j=hallJob;hallJob=null;hallStore(j,r.value);hallPick();}}}
 
 /* ═════ a_creatures ═════ */
 /* ───── 生物與村民的曲面模型 ─────
@@ -6033,7 +6087,7 @@ async function enterWorld(f){touchFull();
   const all=Math.max(1,wanted.size),have=()=>{let n=0;for(const k of wanted)if(chunks.has(k))n++;return n;};
   while(queue.length&&performance.now()-t0<20000){buildChunkStep(24);voxelUploadStep(4);const n=have();say(`正在產生地形 ${n}／${all}`);bar(.6*n/all);await wait(0);if(gl.isContextLost())throw new Error('lost');}
   for(let i=0;i<400&&voxDirty.size;i++){voxelUploadStep(4,12);if(i%4===3)await wait(0);}
-  /* 遠景也先算好，開玩後才不必邊走邊補 */if(cfg.farLand){let tot=1;const f0=performance.now();stepFar(1);while((farWant.length||farJob)&&performance.now()-f0<9000){stepFar(24);const r=farWant.length+1;tot=Math.max(tot,r);say(`正在產生遠景 ${tot-r}／${tot}`);bar(.6+.15*(1-r/tot));await wait(0);}}
+  /* 遠景也先算好，開玩後才不必邊走邊補 */{const h0=performance.now();stepHall(1);while(hallBusy()&&performance.now()-h0<4000){stepHall(24);await new Promise(r=>setTimeout(r));}}if(cfg.farLand){let tot=1;const f0=performance.now();stepFar(1);while((farWant.length||farJob)&&performance.now()-f0<9000){stepFar(24);const r=farWant.length+1;tot=Math.max(tot,r);say(`正在產生遠景 ${tot-r}／${tot}`);bar(.6+.15*(1-r/tot));await wait(0);}}
   /* 先畫幾幀：陰影、間接光與各種物件的繪圖路徑都走過一次 */say('正在準備光影');uploadGeos(treeGeos(scene));const gs=gameStarted;let t=performance.now(),m=null,slow=0;lastT=t;
   try{const d=camF(),p=player.pos;m=addMob('cow',p.x+d.x*9,p.y,p.z+d.z*9)??mobs[mobs.length-1];
    for(let i=0;i<14;i++){eye();putWarm=i<4;if(i===4&&m){const q=mobs.indexOf(m);if(q>=0)removeMob(q);m=null;}t+=16;gameStarted=true;frame(t,true);slow=await gpuIdle();bar(.75+.25*(i+1)/14);await wait(0);if(slow>400&&i>4)break;}
@@ -6143,7 +6197,7 @@ function usedMats(){
  on(!acS.hit,...A.bm,A.nm,A.enc[BCOK&&cfg.texStyle!=='pixel'?1:0],A.cp);
  on(1,skyPass,sunPass,znPass,giPass,temporalPass,atrousPass,lightPass,reflPass,refTemporal,compPass,copyPass,lumPass,bloomDown,bloomUp,finalPass,outPass,partSim,spMat,flipBake);on(cfg.swe,ripA,ripB);on(cfg.planar||cfg.probe,bgPass);
  on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass,layPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(dx.on,dxPack);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
- for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
+ for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),hallMat,hallWater,...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
 }
 /** 分批平行編譯；同時最多 4 支，完成才送下一支。onStep(完成, 總數) */
 async function precompile(onStep){
@@ -6173,14 +6227,41 @@ if(location.hash==='#dev')window.__bw={eval:s=>eval(s)};else bootRun().catch(e=>
 
 /* ═════ bench ═════ */
 /* ───── 自動測試（電腦版以 --bench 啟動才會執行）：依序量幾種場景與設定，結果由外殼寫進紀錄檔 ───── */
+/* DLSS 與光線追蹤專用測試。九項光追從全關開始，一次只開一項，和前後兩次全關的平均相比 */
+async function benchRtx(M,{D,say,sl,Q,meas,turn}){let SN=0;const err=()=>{const e=gl.getError();return e?' WebGL 錯誤 '+e:'';},/* DLSS 模式的視窗內容是放大前的打包畫面，截圖沒有意義 */shot=n=>{if(!dx.on)D.bench('shot','-rt'+String(++SN).padStart(2,'0'));},still=()=>{yaw=.7;},
+ /* 光追測試場景：圍著玩家一圈水池、彩色玻璃、鐵塊、樹葉與冰，轉到哪個方向都看得到 */
+ scene=()=>{const X=Math.floor(player.pos.x/B),Z=Math.floor(player.pos.z/B),Y=Math.floor(player.pos.y/B)-4,W=[BLOCK.GLASS_RED,27,5,BLOCK.GLASS_GREEN,BLOCK.GLASS_SAKURA,27,5,BLOCK.GLASS_YELLOW];for(let x=-9;x<=9;x++)for(let z=-9;z<=9;z++){const m=Math.max(Math.abs(x),Math.abs(z));setBlock(X+x,Y-1,Z+z,3);setBlock(X+x,Y,Z+z,m>2&&m<7?6:3);for(let y=1;y<9;y++)setBlock(X+x,Y+y,Z+z,m===9&&y<6?W[((Math.atan2(z,x)/Math.PI+1)*8|0)%8]:0);}pitch=-.3;};
+ const off={gi:'ssgi',refl:'ssr',shadow:'pcss',ao:'gtao',waterRt:false,rtGlass:false,rtCaustic:false,rtSss:false,rtVol:false,rtAudio:false};
+ if(M===2){
+  if(!dx.on){say('DLSS 顯示模式沒有啟用：'+D.info.dxWhy);return;}
+  if(D.info.bench.quick){/* 找出是哪一道限制讓幀率上不去：同一個畫面，一次只放寬一項 */Q('high',{dlssAi:'on'});still();await sl(5000);say('— 逐項放寬限制（AI 優先、不補幀）—');
+   for(const [n,x,o] of [['新版',{}],['1.4.2（頻繁計時）',{tq:true}],['提早開始',{e:true}],['提早開始，固定 3',{e:true,a:3}],['固定 3',{a:3}],['關閉計時',{},{perf:false,sched:false}],['新版（再測）',{}],['提早開始（再測）',{e:true}],['新版　極致效能',{},{scale:.333,dlssAi:'off'}]]){
+    if(o)Q('high',{dlssAi:'on',...o});Object.assign(dx.x,{a:0,of:false,r:0,tq:false,e:false},x);dx.flow.reset();await sl(o?4000:1500);const c=dx.c;c.ack=c.fen=c.fw=c.ren=c.js=c.lost=0;const m=[],T=setInterval(()=>{if(c.mt)m.push(c.mt);},1000),t=performance.now();await meas(n,4,turn);clearInterval(T);const s=(performance.now()-t)/1e3,r=c.ren||1,av=k=>(m.reduce((a,b)=>a+b[k],0)/(m.length||1)).toFixed(1);
+    say(`　分段 算圖 ${(c.ren/s).toFixed(1)}/秒｜處理器 ${(c.js/r).toFixed(1)} ms｜等顯示卡 ${(c.fw/r).toFixed(1)} ms（${(c.fen/r*100).toFixed(0)}%）｜被在途上限擋下 ${(c.ack/s).toFixed(0)}/秒｜漏掉 ${(c.lost/s).toFixed(1)}/秒｜離屏畫面 ${av('p')}/秒，丟 ${av('d')}，外殼到收回 ${av('h')} ms，最長間隔 ${av('g')} ms｜來回 ${dx.flow.s.toFixed(1)} ms`);if(o)Q('high',{dlssAi:'on'});}
+   Object.assign(dx.x,{a:0,of:false,r:0,tq:false,e:false});}
+  say(`— DLSS 模式 —　可用解析度 ${JSON.stringify(dx.caps.opt)}　驅動覆寫 ${dx.caps.ov}　自動會用 AI 優先：${(cfg.dlssAi='auto',dx.ai())}`);cfg.dlssAi='off';
+  for(const [n,o] of [['品質',{scale:.667}],['平衡',{scale:.58}],['AI 優先',{dlssAi:'on'}],['極致效能',{scale:.333}],['DLAA',{scale:1}]]){Q('high',o);still();await sl(4000);await meas('DLSS '+n,4,turn);}
+  say(`— 補幀 —　最多 ${(dx.caps.fgMax||0)+1} 倍，動態 ${dx.caps.fgDyn?'可用':'不可用'}${dx.caps.fg?'':'，無法使用：'+dx.caps.whyFG}`);Q('high',{dlssAi:'on'});
+  if(dx.caps.fg){for(let k=2;k<=(D.info.bench.quick?3:(dx.caps.fgMax||1)+1);k++){cfg.dlssFg=String(k);await sl(3000);await meas(`補幀 ${k} 倍`,4,turn);}
+   if(dx.caps.fgDyn){cfg.dlssFg='dynamic';await sl(4000);await meas('動態補幀',5,turn);}
+   /* 補幀元件的卸載要連續 10 秒沒有補幀才會發生 */for(let i=1;i<=(D.info.bench.quick?0:2);i++){cfg.dlssFg='off';await sl(13000);const a=dx.st.fgL,r=dx.st.real;cfg.dlssFg='2';const t=performance.now();let w=0;while(performance.now()-t<6000){await sl(50);if(dx.st.fg>0&&dx.st.out>dx.st.real*1.5){w=performance.now()-t;break;}}say(`開關補幀 ${i}：關閉後元件${a?'仍載入':'已卸載'}，真實 ${r} FPS；重新開啟${w?`後 ${w|0} ms 開始補幀`:'失敗：6 秒內沒有補幀'}，元件${dx.st.fgL?'已載入':'未載入'}，狀態 ${dx.st.fgSt}`);}
+   cfg.dlssFg='off';}
+ }else{Q('high',{scale:.667});await sl(4000);await meas('FSR 3.1 品質',4,turn);Q('high',{scale:.5});await sl(4000);await meas('FSR 3.1 50%',4,turn);Q('high',{scale:1});await sl(4000);await meas('原生解析度',4,turn);}
+ if(D.info.bench.quick)return;
+ const base=M===2?{dlssAi:'on'}:{scale:.5};say(`— 光線追蹤（逐項）—　助手 ${RTX.ok?RTX.name+(RTX.hw?'，硬體光追':'，非硬體光追'):RTX.msg}`);
+ const one=async(n,o,s)=>{Q('high',{...base,...off,...o});still();await sl(3500);if(s)shot('rt-'+n);await meas('光追 '+n,3,turn);const e=err();if(e)say(n+e);return gpuT.ms;};
+ const a=(scene(),await sl(6000),await one('全部關閉',{},1)),R=[];for(const [n,o] of [['反射',{refl:'rtr'}],['陰影',{shadow:'rt'}],['環境光遮蔽',{ao:'rtao'}],['全域照明',{gi:'rtgi'}],['水面折射與反射',{waterRt:true}],['玻璃折射與透光',{rtGlass:true}],['焦散',{rtCaustic:true}],['次表面散射',{rtSss:true}],['體積光與霧',{rtVol:true}],['音效',{rtAudio:true}]])R.push([n,await one(n,o,1)]);
+ const b=await one('全部關閉（再測）',{}),m=(a+b)/2;await one('全部開啟',{refl:'rtr',shadow:'rt',ao:'rtao',gi:'rtgi',waterRt:true,rtGlass:true,rtCaustic:true,rtSss:true,rtVol:true,rtAudio:true},1);
+ say(`各項增加的顯示卡時間（全關 ${a.toFixed(1)}／${b.toFixed(1)} ms）：`+R.map(q=>`${q[0]} ${(q[1]-m>=0?'+':'')+(q[1]-m).toFixed(1)}`).join('｜'));}
 async function benchRun(){const D=window.NyankoDesk,say=m=>D.bench('log',m),sl=ms=>new Promise(r=>setTimeout(r,ms));
  const meas=async(name,sec,step)=>{if(screenName)openScreen('');if(dx.on&&!dx.lock)renderer.domElement.requestPointerLock();await sl(300);const n0=frameNo;const L=[];let last=0,run=true;const st=performance.now();const f=t=>{if(!run)return;if(last){L.push(t-last);step?.((t-st)/1000,(t-last)/1000);}last=t;requestAnimationFrame(f);};requestAnimationFrame(f);const S=[];for(let i=0;i<sec;i++){await sl(1000);if(dx.on)S.push(dx.st);}run=false;{const P=Object.entries(gpuT.sec).map(([k,v])=>[k,+(v?.ms??v)]).filter(q=>q[1]>.05).sort((a,b)=>b[1]-a[1]);if(P.length)say('　階段 '+P.map(q=>q[0]+' '+q[1].toFixed(2)).join('｜'));}L.sort((a,b)=>a-b);const sum=L.reduce((a,b)=>a+b,0),q=k=>L[Math.min(L.length-1,L.length*k|0)]||0,sg=k=>(S[S.length-1]?.[k]||[]).map((_,i)=>(S.reduce((a,b)=>a+(b[k]?.[i]||0),0)/S.length).toFixed(1)).join('+'),av=k=>S.length?S.reduce((a,b)=>a+(b[k]||0),0)/S.length:0;
-  say(`${name}｜頁面 ${(L.length*1000/sum).toFixed(1)} FPS，中位 ${q(.5).toFixed(1)} ms，99% ${q(.99).toFixed(1)} ms，最長 ${q(1).toFixed(0)} ms（實際算圖 ${((frameNo-n0)*1000/sum).toFixed(1)}）｜顯示卡 ${gpuT.ms.toFixed(1)} ms`+(dx.on?`｜真實 ${av('real').toFixed(1)} 顯示 ${av('out').toFixed(1)} 倍率 ${av('mul').toFixed(2)} 延遲 ${av('lat').toFixed(1)} ms 顯示程式 ${sg('g')}／${sg('c')} VRAM ${dx.st.vram} 狀態 ${dx.st.fgSt} DLSS ${dx.st.dlss}`:'')+`｜${U.uRes.value.x}x${U.uRes.value.y} 光追 ${RTX.ok?RTX.rtt.toFixed(0)+' ms':RTX.msg}`);};
+  say(`${name}｜頁面 ${(L.length*1000/sum).toFixed(1)} FPS，中位 ${q(.5).toFixed(1)} ms，99% ${q(.99).toFixed(1)} ms，最長 ${q(1).toFixed(0)} ms（實際算圖 ${((frameNo-n0)*1000/sum).toFixed(1)}）｜顯示卡 ${gpuT.ms.toFixed(1)} ms`+(dx.on?`｜真實 ${av('real').toFixed(1)} 顯示 ${av('out').toFixed(1)} 倍率 ${av('mul').toFixed(2)} 延遲 ${av('lat').toFixed(1)} ms 顯示程式 ${sg('g')}／${sg('c')} 在途 ${dx.ahead} 來回 ${dx.flow.s.toFixed(1)}／${dx.flow.base.toFixed(1)} ms VRAM ${dx.st.vram} 狀態 ${dx.st.fgSt} DLSS ${dx.st.dlss}`:'')+`｜${U.uRes.value.x}x${U.uRes.value.y} 光追 ${RTX.ok?RTX.rtt.toFixed(0)+' ms':RTX.msg}`);};
  try{say(`介面 ${gfxName.api}｜${gfxName.raw}｜DLSS 模式 ${dx.on?JSON.stringify(dx.caps):'關 '+D.info.dxWhy}｜${innerWidth}x${innerHeight}`);
   const Q=(p,o)=>{const a=JSON.parse(JSON.stringify(cfg));Object.assign(cfg,PRESETS[p],{preset:p,autoQ:false,dynRes:false,vsync:false,fpsCap:0,frameGen:'off',dlssFg:'off',dlssAi:'off',perf:true},o);applyQuality(a);};
   gameStarted=true;freeLook=true;Q('high');newWorld('NYANKO','creative');openScreen('');wxAuto=false;setWeather('clear');dayClock=9.5*3600;player.fly=true;pitch=-.12;await sl(1500);
   {const x=Math.floor(player.pos.x/B),z=Math.floor(player.pos.z/B);player.pos.y=(heightBlock(x,z)+7)*B;}const p0=player.pos.clone();
   await sl(12000);const turn=(t,d)=>{yaw+=d*.7;},move=(t,d)=>{yaw=.7;player.pos.x+=Math.sin(-.7)*d*26;player.pos.z-=Math.cos(.7)*d*26;player.pos.y=p0.y+20;};
+  if(D.info.bench.mode>1){await benchRtx(D.info.bench.mode,{D,say,sl,Q,meas,turn});await sl(400);D.bench('next');return;}
   await meas('高　站著',5);D.bench('shot','a');await meas('高　轉頭',5,turn);await meas('高　快速飛行',6,move);player.pos.copy(p0);
   /* 內部 50%：比較 AI 優先與 FSR */Q('high',dx.on?{dlssAi:'on'}:{scale:.5});await sl(4000);await meas(dx.on?'高　AI 優先':'高　FSR 50%',5,turn);Q('high');await sl(3000);
   if(D.info.bench.full){if(dx.on){cfg.dlssFg='2';await sl(2500);await meas('高　補幀 2 倍',6,turn);cfg.dlssFg='off';await sl(500);}
