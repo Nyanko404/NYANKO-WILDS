@@ -31,6 +31,7 @@ function frame(now,manual){
 }
 /* ───── 啟動 ───── */
 $('bootmsg').textContent='正在產生地形與材質';
+/* 隨附 NVIDIA 元件的 Windows 版：依授權在啟動畫面標示 */if(NV_MARK)$('boot').append(h('p',{style:'position:absolute;right:28px;bottom:22px;margin:0;font-size:12px;opacity:.75'},NV_MARK));
 {let l=null;try{l=localStorage.getItem(savePrefix+'latest');}catch{}const w=l&&readWorld(l);if(w){restoreWorld(w);worldLoaded=true;}else{clearWorld(seedText);player.pos.set(...findSpawn());activateWorld();dayClock=8.6*3600;}}
 applyQuality(null);applyUi();uiReady=true;openScreen('menu');
 const bar=p=>$('boot')?.querySelector('i').style.setProperty('--p',p),say=t=>{const e=$('bootmsg');if(e)e.textContent=t;},wait=ms=>new Promise(r=>setTimeout(r,ms));
