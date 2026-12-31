@@ -18,6 +18,9 @@ const dx=(()=>{const D=window.NyankoDesk,i=D?.info.dx;if(!i)return{on:false,lock
  /** DLSS 只接受各模式規定的解析度：依倍率選最接近的一檔。回傳 [寬,高,模式]；模式 0 表示這一幀不做 DLSS */
  const opt=(i.opt||[]).filter(q=>q[1]>15&&q[1]<i.w*.95&&q[2]<i.h*.95),LK=[[.667,3],[.58,2],[.5,1],[.333,4]];/* ov：驅動的模式覆寫，3 是由遊戲決定、4 是固定 DLAA */o.force=!!i.dlss&&(i.ov===4||!opt.length&&!!i.opt);o.lockd=!!i.dlss&&i.ov>=0&&i.ov!==3;
  o.pick=s=>{if(!i.dlss)return[Math.round(i.w*s),Math.round(i.h*s),0];if(o.force||s>.82)return[i.w,i.h,6];let b=null,bd=9;for(const [k,m] of LK){const q=opt.find(q=>q[0]===m),d=Math.abs(k-s);if(q&&d<bd){bd=d;b=q;}}return b?[b[1],b[2],b[0]]:[i.w,i.h,6];};
+ /** AI 優先：內部只算一半寬高，其餘像素交給 Tensor Core。官方資料中 RTX 40／50 執行這一檔的新模型仍很快，所以「自動」只在這兩代啟用；極致與已選更低倍率時不介入 */
+ o.ai=()=>!!i.dlss&&!o.force&&(cfg.dlssAi==='on'||cfg.dlssAi==='auto'&&cfg.preset!=='ultra'&&cfg.scale>.5&&cfg.scale<.82&&/RTX\s*[45]0\d0/i.test(gpuName));
+ o.sc=()=>o.ai()?.5:cfg.scale;
  o.rate=f=>{f=clamp(Math.round(f),20,240);if(f!==o.rt){o.rt=f;D.dx('rate',f);}return f;};
  /* 滑鼠鎖定由顯示程式負責，這裡提供相同的介面給遊戲使用 */
  const chg=()=>document.dispatchEvent(new Event('pointerlockchange')),free=()=>{if(!o.lock)return;o.lock=false;D.dx('lock',0);chg();};

@@ -12,7 +12,7 @@ function resetHistory(){histOn=taaKeep=false;still=0;}
 const upT=()=>cfg.upscaler==='tsr'||cfg.upscaler==='fsr3',temporalOn=()=>dx.on||cfg.aa==='taa'||cfg.aa==='txaa'||(upT()&&cfg.scale<1);
 function resizeTargets(){
  const W=dx.on?dx.W:Math.max(2,Math.round(innerWidth*Math.min(devicePixelRatio,cfg.dpr))),H=dx.on?dx.H:Math.max(2,Math.round(innerHeight*Math.min(devicePixelRatio,cfg.dpr)));
- const s=clamp(cfg.scale*(cfg.dynRes&&!dx.on?dynScale:1)*softK,.15,dx.on?1:2),dk=dx.on&&softK===1?dx.pick(clamp(cfg.scale*(cfg.dynRes?dynScale:1),.15,1)):null,RW=dk?dk[0]:Math.max(16,Math.round(W*s)),RH=dk?dk[1]:Math.max(16,Math.round(H*s)),up=!dx.on&&upT()&&s<1;dx.md=dk?dk[2]:0;
+ const s=clamp(cfg.scale*(cfg.dynRes&&!dx.on?dynScale:1)*softK,.15,dx.on?1:2),dk=dx.on&&softK===1?dx.pick(clamp(dx.sc()*(cfg.dynRes?dynScale:1),.15,1)):null,RW=dk?dk[0]:Math.max(16,Math.round(W*s)),RH=dk?dk[1]:Math.max(16,Math.round(H*s)),up=!dx.on&&upT()&&s<1;dx.md=dk?dk[2]:0;
  renderer.setPixelRatio(1);if(dx.on){renderer.setSize(RW*3,RH+2,false);dx.size(RW*3,RH+2);}else{renderer.setSize(W,H,false);renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';}
  const g=cfg.gi==='pt'?.67:.5,f=cfg.reflRes,PW=up?W:RW,PH=up?H:RH;
  const keep=histOn&&temporalOn()&&PW===view.PW&&PH===view.PH;Object.assign(view,{W,H,RW,RH,PW,PH,GW:Math.ceil(RW*g),GH:Math.ceil(RH*g),FW:Math.ceil(RW*f),FH:Math.ceil(RH*f),scale:dk?RW/W:s});
