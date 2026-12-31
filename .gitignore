@@ -1,2 +1,7 @@
 node_modules/
 *.zip
+target/
+out/
+app/www/
+*.exe
+*.dll

@@ -2,7 +2,7 @@
    座標：u＝朝前（-Z）、v＝朝上（+Y）、x＝朝右。每個頂點帶有材質層、磨損邊緣與 1024 貼圖座標。 */
 class WG{
  constructor(){this.p=[];this.n=[];this.t=[];this.c=[];this.l=[];this.S=.36;}
- mat(o){this.m=o.m??WM.STEEL;const h=o.c??0xffffff;this.k=[(h>>16&255)/255,(h>>8&255)/255,(h&255)/255];this.e=0;return this;}
+ mat(o){this.m=o.m??WM.STEEL;const h=o.c??0xffffff;const l=o.l??1;this.k=[(h>>16&255)/255*l,(h>>8&255)/255*l,(h&255)/255*l];this.e=0;return this;}
  vert(p,n,t){this.p.push(p[2],p[1],-p[0]);this.n.push(n[0],n[1],n[2]);this.t.push(t[0]/this.S,t[1]/this.S);this.c.push(...this.k,this.e);this.l.push(this.m<0?-1:this.m-1);}
  /** 平面多邊形（u,v,x）；依序為外側看去逆時針 */
  face(ps,ts){const w=ps.map(p=>[p[2],p[1],-p[0]]);let nx=0,ny=0,nz=0;for(let i=1;i<w.length-1;i++){const a=w[0],b=w[i],c=w[i+1],e=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],f=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];nx+=e[1]*f[2]-e[2]*f[1];ny+=e[2]*f[0]-e[0]*f[2];nz+=e[0]*f[1]-e[1]*f[0];}const l=Math.hypot(nx,ny,nz);if(l<1e-9)return;const n=[nx/l,ny/l,nz/l];for(let i=1;i<ps.length-1;i++)for(const j of [0,i,i+1])this.vert(ps[j],n,ts[j]);}
@@ -29,7 +29,7 @@ class WG{
  build(){const g=new THREE.BufferGeometry(),A=(k,a,n)=>g.setAttribute(k,new THREE.BufferAttribute(new Float32Array(a),n));A('position',this.p,3);A('normal',this.n,3);A('uv',this.t,2);A('tint',this.c,4);A('wl',this.l,1);g.computeBoundingBox();return g;}
 }
 /* 手套與前臂 */
-function gloveAt(g,u,v,x,left){const s=left?1:-1;g.S=.2;for(let i=0;i<4;i++)g.box(u-.012+(left?i*.027-.03:0),u+.05+(left?i*.027-.055:0),v+.045-(left?0:i*.027),v+.07-(left?0:i*.027),.075,{m:WM.LEATHER,c:0x8a8078,b:.011,x});g.box(u-.05,u+.02,v-.045,v+.065,.08,{m:WM.LEATHER,c:0x8a8078,b:.02,x});
+function gloveAt(g,u,v,x,left){const s=left?1:-1;g.S=.085;for(let i=0;i<4;i++)g.box(u-.012+(left?i*.027-.03:0),u+.05+(left?i*.027-.055:0),v+.045-(left?0:i*.027),v+.07-(left?0:i*.027),.075,{m:WM.LEATHER,c:0x8a8078,b:.011,x});g.box(u-.05,u+.02,v-.045,v+.065,.08,{m:WM.LEATHER,c:0x8a8078,b:.02,x});
  const a=[u-.03,v-.02],b=[u-.52,v-(left?.30:.24)];g.strip([a,[(a[0]+b[0])/2,(a[1]+b[1])/2+.01],b],t=>.085+t*.04,.095,{m:WM.CLOTH,c:0xb8b4a8,b:.03,x:x+(left?-.03:.02)});g.strip([[u-.05,v-.03],[u-.09,v-.055]],.105,.108,{m:WM.LEATHER,c:0x6a625c,b:.02,x});g.S=.36;}
 /* 布料與皮革貼圖偏暗，手套與袖子提亮到正常反照率 */
 function litHand(g){const t=g.attributes.tint,l=g.attributes.wl;for(let i=0;i<t.count;i++){const m=l.getX(i)+1,s=m===WM.CLOTH?[1.5,2.0,2.2]:m===WM.LEATHER?[1.35,1.75,2.15]:[1,1,1];t.setXYZ(i,t.getX(i)*s[0],t.getY(i)*s[1],t.getZ(i)*s[2]);}return g;}
@@ -74,7 +74,7 @@ const ARMS_MODEL={
 function redDot(g,u,v){g.box(u-.03,u+.045,v,v+.012,.036,{});for(const x of [-.02,.02])g.box(u-.01,u+.03,v+.01,v+.058,.006,{x});g.box(u-.01,u+.03,v+.054,v+.061,.046,{});g.cyl(u-.012,u-.0115,.0022,.0022,{at:[0,v+.034,0],m:-1,c:0xff2020,n:6});}
 function rocketShape(g,u,v){const o=x=>({at:[0,v,0],n:22,...x});g.cyl(u-.2,u+.02,.018,.018,o({m:WM.PAINT,c:0x7a7f66})).cyl(u,u+.08,.024,.058,o({m:WM.PAINT,c:0x5d6b3a})).cyl(u+.08,u+.17,.058,.054,o({m:WM.PAINT,c:0x5d6b3a})).cyl(u+.17,u+.33,.054,.014,o({m:WM.PAINT,c:0x5d6b3a})).cyl(u+.33,u+.37,.014,.008,o({m:WM.BRASS})).cyl(u+.085,u+.1,.0595,.0595,o({m:WM.PAINT,c:0xd8b040}));for(const s of [1,-1])g.ext([[u-.2,v+.015*s],[u-.12,v+.015*s],[u-.18,v+.05*s],[u-.2,v+.05*s]],.004,{b:.001});}
 /* 武器著色器：與方塊共用同一組 1024 材質陣列 */
-const armsMat=(kind,icon)=>mat({side:THREE.DoubleSide,uniforms:{uObjWet:u(0),uMudO:u(V2()),uKind:u(kind),uGlow:u(1),uHeat:u(0)},vs:`attribute vec4 tint;attribute float wl;varying vec2 vU;varying vec4 vT;varying float vL,vF;varying vec3 vR,vN,vW;uniform vec3 uEye;void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vU=uv;vT=tint;vL=wl;vF=-position.z;vR=w-uEye;vW=w;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+const armsMat=(kind,icon)=>mat({side:THREE.DoubleSide,uniforms:{uObjWet:u(0),uMudO:u(V2()),uKind:u(kind),uGlow:u(1),uHeat:u(0)},vs:`attribute vec4 tint;attribute float wl;varying vec2 vU;varying vec4 vT;varying float vL,vF;varying vec3 vR,vN,vW;uniform vec3 uEye;void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vU=uv;vT=tint;vL=wl;vF=-position.z;vR=w-uEye;vW=w;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`,
  fs:FORWARD_LIB+GOUT+WET_LIB+`uniform sampler2DArray uAtlasC,uAtlasN,uAtlasS;uniform float uNrmK,uKind,uForward,uGlow,uHeat,uClipY;varying vec2 vU;varying vec4 vT;varying float vL,vF;varying vec3 vR,vN,vW;
 void main(){vec3 g=normalize(vN);vec3 d1=dFdx(vR),d2=dFdy(vR);if(vW.y<uClipY)discard;
  if(vL<-.5){vec3 e=vT.rgb*vT.rgb*8.*uGlow;
@@ -82,15 +82,16 @@ void main(){vec3 g=normalize(vN);vec3 d1=dFdx(vR),d2=dFdy(vR);if(vW.y<uClipY)dis
   gl_FragColor=vec4(vT.rgb,1.);return;
 #endif
   if(uForward>.5){gl_FragColor=vec4(e,1.);return;}gout(e,g,g,vT.rgb*.2,1.,.4,0.,1.,uKind);return;}
- float l=floor(vL+.5);vec2 a=dFdx(vU)*uMipK,b=dFdy(vU)*uMipK;vec3 q=vec3(fract(vU),l);vec4 c=textureGrad(uAtlasC,q,a,b),s=textureGrad(uAtlasS,q,a,b);vec2 m=(textureGrad(uAtlasN,q,a,b).xy*2.-1.)*uNrmK*.75;
- vec3 q1=cross(d2,g),q0=cross(g,d1),T=q1*a.x+q0*b.x,Bt=q1*a.y+q0*b.y;float k=max(dot(T,T),dot(Bt,Bt));vec3 n=k>0.?normalize((T*m.x+Bt*m.y)*inversesqrt(k)+g):g;if(any(isnan(n)))n=g;
+ float l=floor(vL+.5);vec2 a=dFdx(vU)*uMipK,b=dFdy(vU)*uMipK;vec3 q=vec3(fract(vU),l);vec4 c=textureGrad(uAtlasC,q,a,b),s=textureGrad(uAtlasS,q,a,b);/* 法線與粗糙度不套用銳利化的 mip 偏移：刮痕小於一個像素時要先平均，否則每條都會各自閃光 */vec2 na=dFdx(vU),nb=dFdy(vU);s.rgb=textureGrad(uAtlasS,q,na,nb).rgb;
+ bool hard=l==98.||l==101.||l==105.||l==106.;vec2 m=(textureGrad(uAtlasN,q,na,nb).xy*2.-1.)*uNrmK*(hard||s.b>.5?.20:.45);
+ vec3 q1=cross(d2,g),q0=cross(g,d1),T=q1*a.x+q0*b.x,Bt=q1*a.y+q0*b.y;float k=max(dot(T,T),dot(Bt,Bt));vec3 n=k>0.?normalize((T*m.x+Bt*m.y)*inversesqrt(k)+g):g;if(nanV(n))n=g;
  vec3 alb=c.rgb*c.rgb*vT.rgb*vT.rgb;float ro=s.g,me=s.b,e=vT.a;
  /* 稜線磨損：金屬露出亮面、烤漆剝落 */
  float wr=smoothstep(.30,.62,s.a+vnoise(vU*26.)*.5-.18)*sat(e);if(l==98.||l==106.||l==101.||l==105.){alb=mix(alb,l==101.||l==105.?alb*2.2+.02:vec3(.50,.50,.52),wr*.8);if(l==98.||l==106.){me=mix(me,1.,wr);ro=mix(ro,.24,wr*.8);}}
  if(e>1.5){ro=.10;alb=mix(alb,vec3(.86,.88,.9),.6);n=normalize(mix(n,g,.6));}
  if(uKind>3.5)mudBody(vW,uObjWet,alb,ro,me);
  {float mi=1.;wetSurf(vU*vec2(1.4,1.4),vW,g.y>.55?vec3(g.x,.55,g.z):g,uKind<3.5?uHandWet:max(uObjWet,soakAt(vW)),s.a,0.,me,alb,ro,n,mi);}
- float a2=ro*ro;vec3 n1=dFdx(n),n2=dFdy(n);a2=sqrt(a2*a2+min(.35*(dot(n1,n1)+dot(n2,n2)),.10));ro=sqrt(a2);
+ float a2=ro*ro;vec3 n1=dFdx(n),n2=dFdy(n);a2=sqrt(a2*a2+min(.5*(dot(n1,n1)+dot(n2,n2)),.18));ro=sqrt(a2);
  float ht=uHeat*smoothstep(.35,.85,vF)*me;vec3 em=vec3(2.2,.36,.04)*ht*ht*2.;
 #if ICON==1
  vec3 V=vec3(1,0,0),L=normalize(vec3(.75,.75,-.35)),R=reflect(-V,n),H=normalize(L+V);float nl=sat(dot(n,L)),sp=pow(sat(dot(n,H)),2./max(a2*a2,.002))*(.25/max(a2,.03));vec3 f0=mix(vec3(.04),alb,me);float env=mix(.30,1.25,smoothstep(-.35,.75,R.y))+smoothstep(.6,.95,dot(R,normalize(vec3(.6,.3,.75))))*1.3;
@@ -104,6 +105,6 @@ function armsGeo(key){let r=armGeo.get(key);if(r)return r;const g=new WG(),P={};
 function armsMesh(key,m=armWorld){const o=new THREE.Group(),P={};for(const [k,[g,p]] of Object.entries(armsGeo(key))){const q=new THREE.Mesh(g,m);q.position.set(p[2],p[1],-p[0]);q.frustumCulled=m!==armHand;if(m===armWorld)q.layers.enable(LAYER_SHADOW);o.add(q);P[k]=q;}o.userData.P=P;return o;}
 /* 背包圖示：直接拿真正的模型算圖 */
 const iconScene=new THREE.Scene(),iconCam=new THREE.OrthographicCamera(-1,1,1,-1,.01,20);let iconRT=null;
-function armsIcon(key){let c=iconCache.get('w:'+key);if(c)return c;const N=192;iconRT??=new THREE.WebGLRenderTarget(N,N,{samples:4});const o=armsMesh(key,armIcon),long=!['grenade','c4','mine','bullets','shells','fuel'].includes(key);o.rotation.order='ZYX';o.rotation.x=long?.72:.0;o.rotation.y=long?0:.55;o.updateMatrixWorld(true);iconScene.add(o);const bx=new THREE.Box3().setFromObject(o,true),ce=bx.getCenter(V3()),h=Math.max(bx.max.y-bx.min.y,bx.max.z-bx.min.z)*.54;iconCam.left=iconCam.bottom=-h;iconCam.right=iconCam.top=h;iconCam.updateProjectionMatrix();iconCam.position.set(ce.x+8,ce.y,ce.z);iconCam.up.set(0,1,0);iconCam.lookAt(ce);iconCam.updateMatrixWorld(true);
+function armsIcon(key){let c=iconCache.get('w:'+key);if(c)return c;const N=192;iconRT??=new THREE.WebGLRenderTarget(N,N,{samples:4});const o=armsMesh(key,armIcon),long=!['grenade','c4','mine','bullets','shells','fuel','smoke','cryo','molotov','bandage','medkit','drink','tonic','onigiri','vest','cell','parts','core','shuriken'].includes(key);o.rotation.order='ZYX';o.rotation.x=long?.72:.0;o.rotation.y=long?0:.55;o.updateMatrixWorld(true);iconScene.add(o);const bx=new THREE.Box3().setFromObject(o,true),ce=bx.getCenter(V3()),h=Math.max(bx.max.y-bx.min.y,bx.max.z-bx.min.z)*.54;iconCam.left=iconCam.bottom=-h;iconCam.right=iconCam.top=h;iconCam.updateProjectionMatrix();iconCam.position.set(ce.x+8,ce.y,ce.z);iconCam.up.set(0,1,0);iconCam.lookAt(ce);iconCam.updateMatrixWorld(true);
  const prev=renderer.getRenderTarget(),e=U.uEye.value.clone(),cl=renderer.getClearAlpha();U.uEye.value.copy(iconCam.position);renderer.setRenderTarget(iconRT);renderer.setClearColor(0,0);renderer.clear(true,true,false);renderer.render(iconScene,iconCam);const b=new Uint8Array(N*N*4);renderer.readRenderTargetPixels(iconRT,0,0,N,N,b);renderer.setRenderTarget(prev);U.uEye.value.copy(e);iconScene.remove(o);
  c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),im=g.createImageData(N,N);for(let y=0;y<N;y++)im.data.set(b.subarray((N-1-y)*N*4,(N-y)*N*4),y*N*4);g.putImageData(im,0,0);iconCache.set('w:'+key,c);return c;}
