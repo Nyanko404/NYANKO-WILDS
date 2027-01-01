@@ -141,7 +141,7 @@ const grassBlade=(()=>{ /* 一叢 5 片彎曲草葉；position.x/z 為根部偏�
  const p=[],uv=[],n=[],idx=[];for(let b=0;b<5;b++){const a=b*2.4+.3,r=.18+.55*((b*37%11)/11),bx=Math.cos(a*1.7)*r*1.3,bz=Math.sin(a*1.7)*r*1.3,dx=Math.cos(a),dz=Math.sin(a),lean=.22+.3*((b*53%7)/7),H=.75+.5*((b*29%5)/5),s=p.length/3;
   for(let k=0;k<4;k++){const t=k/3,w=.07*(1-t*t*.85),h=H*t,l=lean*t*t;if(k<3){p.push(bx-dz*w+dx*l,h,bz+dx*w+dz*l,bx+dz*w+dx*l,h,bz-dx*w+dz*l);uv.push(0,t,1,t);n.push(dx,.6,dz,dx,.6,dz);}else{p.push(bx+dx*l,h,bz+dz*l);uv.push(.5,1);n.push(dx,.6,dz);}}
   idx.push(s,s+1,s+3,s,s+3,s+2,s+2,s+3,s+5,s+2,s+5,s+4,s+4,s+5,s+6);}
- return{p:new THREE.Float32BufferAttribute(p,3),uv:new THREE.Float32BufferAttribute(uv,2),n:new THREE.Float32BufferAttribute(n,3),i:new THREE.Uint16BufferAttribute(idx,1)};})();
+ return{p:new THREE.Float32BufferAttribute(p,3),uv:new THREE.Float32BufferAttribute(uv,2),n:new THREE.Float32BufferAttribute(n,3),i:new THREE.Uint16BufferAttribute(idx,1),/* 手機用：同樣的草葉，每片 5 個三角形減為 3 個 */l:new THREE.Uint16BufferAttribute([0,1,2,3,4].flatMap(b=>{const s=b*7;return[s,s+1,s+3,s,s+3,s+2,s+2,s+3,s+6];}),1)};})();
 const LAYER_SHADOW=1,LAYER_CUT=2,LAYER_PRE=3,LAYER_GLASS=4;let shFar=false;
 /** 有鏤空面的模型：陰影分兩批畫，各自只取自己的索引範圍 */
 /** 地表與深層分開畫，看不到的那一半直接跳過：0＝全部、1＝只畫地表、2＝只畫深層。
@@ -224,7 +224,7 @@ function* meshGen(chunk,cx,cz,solidGeo,glassGeo,mask=65535){
  if(chunk.grass){chunk.group.remove(chunk.grass);chunk.grass.geometry.dispose();chunk.grass=null;}
  if(tufts.length){const n=tufts.length/7,ge=new THREE.InstancedBufferGeometry(),a=new Float32Array(n*4),c=new Uint8Array(n*4),order=shuffled(n);
   order.forEach((s,i)=>{for(let k=0;k<4;k++)a[i*4+k]=tufts[s*7+k];for(let k=0;k<3;k++)c[i*4+k]=tufts[s*7+4+k];});
-  ge.setAttribute('position',grassBlade.p);ge.setAttribute('uv',grassBlade.uv);ge.setAttribute('normal',grassBlade.n);ge.setIndex(grassBlade.i);ge.setAttribute('inst',new THREE.InstancedBufferAttribute(a,4));ge.setAttribute('itint',new THREE.InstancedBufferAttribute(c,4,true));
+  ge.setAttribute('position',grassBlade.p);ge.setAttribute('uv',grassBlade.uv);ge.setAttribute('normal',grassBlade.n);ge.setIndex(LITE?grassBlade.l:grassBlade.i);ge.setAttribute('inst',new THREE.InstancedBufferAttribute(a,4));ge.setAttribute('itint',new THREE.InstancedBufferAttribute(c,4,true));
   ge.boundingSphere=chunk.solid.geometry.boundingSphere;ge.instanceCount=Math.ceil(n*Math.min(1,cfg.grassDensity));chunk.grass=new THREE.Mesh(ge,grassMat);chunk.grass.userData.count=n;chunk.grass.userData.dp=tufts.some((v,i)=>i%7===1&&v<dY*B);chunk.group.add(chunk.grass);}
 }
 function createChunk(cx,cz){const it=createGen(cx,cz);for(;;){const r=it.next();if(r.done)return r.value;}}
@@ -286,9 +286,9 @@ function waterNear(x,y,z){if(waterFlows.size)for(let j=-1;j<=1;j++)for(let i=-1;
 /** 改變方塊：就地更新資料，只重建受影響的網格；同一幀的多次修改合併處理 */
 function setBlock(x,y,z,t,mount){
  if(y<MIN_Y||y>MAX_Y)return;
- const k=coordKey(x,y,z),cx=Math.floor(x/CS),cz=Math.floor(z/CS),ck=chunkKey(cx,cz);
+ const k=coordKey(x,y,z),cx=Math.floor(x/CS),cz=Math.floor(z/CS),ck=chunkKey(cx,cz),old_=getBaseBlock(x,y,z);if(META_M[old_]&&old_!==t)blockMeta.delete(k);if(META_M[t]&&typeof mount==='number')blockMeta.set(k,mount);
  const wNear=t===BLOCK.WATER||waterNear(x,y,z);overrides.set(k,t);if(lpvField)lpvField.dirty=true;worldDirty=true;probeDirty=true;
- if(isTorch(t)&&mount)torchMounts.set(k,mount);else torchMounts.delete(k);
+ if(isTorch(t)&&Array.isArray(mount))torchMounts.set(k,mount);else torchMounts.delete(k);
  if(t===BLOCK.CHEST&&!chestStores.has(k))chestStores.set(k,{});
  let ed=chunkEdits.get(ck);if(!ed){ed=new Map();chunkEdits.set(ck,ed);}ed.set(k,t);
  for(let oz=-1;oz<=1;oz++)for(let ox=-1;ox<=1;ox++){const c=chunks.get(chunkKey(cx+ox,cz+oz));if(!c)continue;c.blocks.set(x,y,z,t);if(!ox&&!oz)caveEdit(c,y);
@@ -300,7 +300,7 @@ function setBlock(x,y,z,t,mount){
   if((isTorch(up)&&!torchMounts.has(coordKey(x,y+1,z)))||(isPlant(up)&&up!==BLOCK.VINE))setBlock(x,y+1,z,BLOCK.AIR);
   if(getBaseBlock(x,y-1,z)===BLOCK.VINE&&t!==BLOCK.VINE)setBlock(x,y-1,z,BLOCK.AIR);
   for(const [dx,dz] of horizontalWaterNeighbors){const a=torchMounts.get(coordKey(x+dx,y,z+dz));if(a&&a[0]===dx&&a[1]===dz)setBlock(x+dx,y,z+dz,BLOCK.AIR);}}
- checkGravityAround(x,y,z);
+ checkGravityAround(x,y,z);survChanged(x,y,z,t,old_,k);
 }
 function flushDirtyMeshes(limit=6,ms=1e9){let n=0;const t0=performance.now();for(const c of dirtyMeshes){dirtyMeshes.delete(c);if(chunks.get(chunkKey(c.cx,c.cz))!==c)continue;const m=c.rowMask||65535;meshChunk(c,c.cx,c.cz,m);if(c.wDirty||m===65535)buildWaterMesh(c,c.cx,c.cz);c.rowMask=0;c.wDirty=false;buildLavaMesh(c,c.cx,c.cz);c.group.updateMatrixWorld(true);if(++n>=limit||performance.now()-t0>ms)break;}return n;}
 function updateChunks(force=false){

@@ -26,7 +26,7 @@ const ARM={
 131:{k:'c4',zh:'C4 炸藥',t:'c4',v:34,rt:2.2,R:6.6,rh:[-.02,-.10]},
 132:{k:'mine',zh:'地雷',t:'mine',rt:1.6,R:4.6,rh:[-.05,-.07]},...ARM_NEW};
 const AMMO={140:['arrow','箭'],141:['bullets','子彈'],142:['shells','霰彈'],143:['rocket','火箭彈'],144:['gren40','榴彈'],145:['fuel','燃料罐'],...AMMO_NEW};
-const ARMS_IDS=Object.keys(ARM).map(Number),armModel=id=>ARM[id]?.k??AMMO[id]?.[0],isArm=id=>!!ARM[id],isGear=id=>id>=110&&id<163||id===102;
+const ARMS_IDS=Object.keys(ARM).map(Number),armModel=id=>isItemM(id)?ITEM_KEY(id):ARM[id]?.k??AMMO[id]?.[0],isArm=id=>!!ARM[id],isItemM=id=>id>=ITEM0||id===100||id===101,isGear=id=>id>=110&&id<163||id===102||isItemM(id);
 for(const i of ARMS_IDS)names[i]=ARM[i].zh;for(const i in AMMO)names[i]=AMMO[i][1];
 const mags={};
 /* 狀態 */
@@ -119,11 +119,11 @@ function settle(cells,cap=900){const seen=new Set(),N6=[[0,1,0],[1,0,0],[-1,0,0]
 const plumes=[],fires=[];
 function explode(x,y,z,R,o={}){
  const bx=Math.floor(x/B),by=Math.floor(y/B),bz=Math.floor(z/B),n=Math.ceil(R+1),gone=[],edge=[],keep=!cfg.terrainDamage,wet=getWorldBlock(bx,by,bz)===BLOCK.WATER,C={x,y,z},sd=Math.random()*99,rough=(a,b,c)=>(Math.sin(a*1.7+sd)+Math.sin(b*2.1+sd*1.3)+Math.sin(c*1.9+sd*.7))*.28;
- for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)for(let c=-n;c<=n;c++){const X=bx+a,Y=by+b,Z=bz+c,id=getWorldBlock(X,Y,Z);if(!id||T_LIQUID[id]||Y<=MIN_Y||keep&&id!==BLOCK.TNT)continue;const d=Math.hypot(a,b*1.12,c)+rough(a,b,c),e=R*(1.06-Math.min(.42,hardness(id)*.034))*(wet?.62:1);if(d>e||id===BLOCK.OBSIDIAN){if(d<e+2.2&&T_OPAQUE[id])edge.push([X,Y,Z,id,d-e]);continue;}gone.push([X,Y,Z,id,d]);}
- let big=0;const per=Math.min(30,(debCap()-debris.length)*.7/Math.max(1,gone.length));for(const [X,Y,Z,id,d] of gone){if(id===BLOCK.TNT){ignite(X,Y,Z,.12+d*.09+Math.random()*.12);continue;}if(id===BLOCK.CHEST){ensureChest(X,Y,Z);spillChest(X,Y,Z);}setBlock(X,Y,Z,0);
+ for(let a=-n;a<=n;a++)for(let b=-n;b<=n;b++)for(let c=-n;c<=n;c++){const X=bx+a,Y=by+b,Z=bz+c,id=getWorldBlock(X,Y,Z);if(!id||T_LIQUID[id]||hardBed(X,Y,Z)||HARD[id]<0||id===BLOCK.ANVIL||id===BLOCK.ENCHANT||keep&&id!==BLOCK.TNT)continue;const d=Math.hypot(a,b*1.12,c)+rough(a,b,c),e=R*(1.06-Math.min(.42,hardness(id)*.034))*(wet?.62:1);if(d>e||id===BLOCK.OBSIDIAN){if(d<e+2.2&&T_OPAQUE[id])edge.push([X,Y,Z,id,d-e]);continue;}gone.push([X,Y,Z,id,d]);}
+ let big=0;const per=Math.min(30,(debCap()-debris.length)*.7/Math.max(1,gone.length));for(const [X,Y,Z,id,d] of gone){if(id===BLOCK.TNT){ignite(X,Y,Z,.12+d*.09+Math.random()*.12);continue;}if(id===BLOCK.CHEST){ensureChest(X,Y,Z);spillChest(X,Y,Z);}breakParts(X,Y,Z,id,metaAt(X,Y,Z));if(!getWorldBlock(X,Y,Z))continue;setBlock(X,Y,Z,0);
   const px=(X+.5)*B,py=(Y+.5)*B,pz=(Z+.5)*B,l=Math.hypot(px-x,py-y,pz-z)||1,out=(1.25-d/(R+1))*(20+R*4.4);
   {const k=per*(.5+Math.random()),n=Math.floor(k)+(Math.random()<k%1?1:0);for(const c of shatter(X,Y,Z,id,n,Math.abs(out)*.95,Math.abs(out)*.8,5,C)){if(big<70&&Math.random()<.10){big++;c.smoke=1;c.hot=Math.random()<.5?1:0;c.l+=2;}}if(Math.random()<.18)burstAt(px,py,pz,P_DUST,3,5,1.6);}
-  if(gameMode==='survival'&&Math.random()<.3&&DROP[id]!==0)dropItem(DROP[id]??id,px,py,pz,1,true);}
+  if(gameMode==='survival'&&Math.random()<.3){const [L]=survDrops(id,X,Y,Z,null,0);if(L[0])dropItem(L[0][0],px,py,pz,L[0][1],true);}}
  /* 焦痕、裂痕、著火 */
  let sc=0;for(const [X,Y,Z,id,m] of edge){if(cfg.scorch&&m<1.2&&sc<150)for(const [i,j,k] of [[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,-1,0]])if(!T_OPAQUE[getWorldBlock(X+i,Y+j,Z+k)]){sc++;addDecal([(X+.5+i*.5)*B,(Y+.5+j*.5)*B,(Z+.5+k*.5)*B],[i,j,k],[X,Y,Z],1,B*(.85+Math.random()*.4));}if(m<.9&&!isFoliage(id)){const k=coordKey(X,Y,Z);if(wear.size<96&&Math.random()<.22)wear.set(k,{x:X,y:Y,z:Z,id,v:.2+Math.random()*.4,t:10});}if(!wet&&(T_WOOD[id]||isFoliage(id))&&Math.random()<.35)addFire(X,Y,Z);}
  const fell=0;/* 坍塌檢查延後約 0.07 秒：先看到洞、再看到上面垮下來，也把運算分到不同幀 */if(cfg.collapse&&gone.length)settleQ.push({c:gone,t:.07,n:gone.length});blastDebris(x,y,z,R*B*1.9);{const l=Math.hypot(player.pos.x-x,player.pos.y-y,player.pos.z-z)/(R*B*3);if(l<1&&gone.some(g=>MUDDY[g[3]]))player.mud=Math.min(1,(player.mud??0)+(1-l)*.7);}BLG.value=cfg.blastGlow;
@@ -262,7 +262,7 @@ function stepArmsFx(dt){
  dropMeshes();}
 /* 掉在地上的武器用真正的模型 */
 const dropM=new Map();
-function dropMeshes(){for(const [d,m] of dropM)if(!drops.includes(d)){scene.remove(m);dropM.delete(d);}for(const d of drops)if(isGear(d.id)||MODEL[d.id]){let m=dropM.get(d);if(!m){if(MODEL[d.id])m=itemMesh(d.id);else{m=armsMesh(armModel(d.id));m.scale.setScalar(ARM[d.id]?2.1:4);}scene.add(m);dropM.set(d,m);}m.position.set(d.x,d.y+.7+Math.sin(d.t*2.4)*.14,d.z);m.rotation.set(0,d.t*1.5,.25);}}
+function dropMeshes(){for(const [d,m] of dropM)if(!drops.includes(d)){scene.remove(m);dropM.delete(d);}for(const d of drops)if(isGear(d.id)||MODEL[d.id]){let m=dropM.get(d);if(!m){if(MODEL[d.id])m=itemMesh(d.id);else{m=armsMesh(armModel(d.id));m.scale.setScalar(ARM[d.id]?2.1:TOOLI[d.id]||d.id===IT.FROD?2.4:isItemM(d.id)?2:4);}scene.add(m);dropM.set(d,m);}m.position.set(d.x,d.y+.7+Math.sin(d.t*2.4)*.14,d.z);m.rotation.set(0,d.t*1.5,.25);}}
 /* ───── 第一人稱動畫 ───── */
 /** 單調三次曲線（PCHIP）：通過所有關鍵姿勢，速度連續且不會過衝 */
 function pchip(P,T,t){const n=T.length;t=clamp(t,T[0],T[n-1]);let i=0;while(i<n-2&&t>T[i+1])i++;const h=T[i+1]-T[i],s=(t-T[i])/h,a=s*s*(3-2*s),b=s*(1-s)*(1-s)*h,c=s*s*(s-1)*h,D=(k,j)=>{if(k<=0||k>=n-1)return 0;const l=(P[k][j]-P[k-1][j])/(T[k]-T[k-1]),r=(P[k+1][j]-P[k][j])/(T[k+1]-T[k]);return l*r<=0?0:2*l*r/(l+r);};return P[0].map((_,j)=>P[i][j]+(P[i+1][j]-P[i][j])*a+D(i,j)*b+D(i+1,j)*c);}
@@ -290,8 +290,8 @@ function stepArm(dt){
  else if(w.t==='use'){const k=smooth(arm.use||0,0,.35);p=lp6([.26,-.25,-.50,.10,.25,.05],[.07,-.17,-.40,.55,.10,.12],k);if(!rm&&arm.use>0)p[1]+=Math.sin(arm.use*22)*.008*k;}
  else if(w.t==='glide'){const k=player.gl??0;p=lp6([.10,-.62,-.62,.35,.35,.10],[0,-.10,-.52,.02,0,clamp((player.bank??0)*.5,-.2,.2)],k);}
  else if(w.t==='throw'||w.t==='c4'||w.t==='mine'){p=[.26,-.26,-.50,.35,.2,.1];if(arm.cook>0)p=lp6(p,[.36,-.05,-.36,.9,.1,.2],Math.min(1,arm.cook*5));if(arm.throwT>0){arm.throwT-=dt;const k=1-arm.throwT/.35;p=pchip([[.36,.02,-.33,1.15,.1,.1],[.10,-.20,-.95,-.6,.2,0],[.10,-.55,-.8,-.6,.2,0],p],[0,.32,.52,1],k);}}
- else{const h=w.pose??[.21,-.235,-.40];p=[...h,.02,.05,0];const a=w.sy||w.scope?[0,-(w.sy??.13),w.scope?-.30:-.26,0,0,0]:[h[0]*.75,h[1]+.03,h[2],0,.02,0];p=lp6(p,a,arm.ads*arm.ads*(3-2*arm.ads));}
- p=lp6(p,[p[0]-.06,p[1]-.05,p[2]+.05,p[3]-.35,p[4]+.75,p[5]+.18],arm.run*(w.t==='melee'?.45:1));
+ else{const h=w.pose??[.21,-.235,-.40];p=w.t==='light'?[...h,0,0,0]/* 燈身與光束同向 */:[...h,.02,.05,0];const a=w.sy||w.scope?[0,-(w.sy??.13),w.scope?-.30:-.26,0,0,0]:[h[0]*.75,h[1]+.03,h[2],0,.02,0];p=lp6(p,a,arm.ads*arm.ads*(3-2*arm.ads));}
+ p=lp6(p,[p[0]-.06,p[1]-.05,p[2]+.05,p[3]-.35,p[4]+.75,p[5]+.18],arm.run*(w.t==='melee'?.45:w.t==='light'?.12:1));/* 手電筒跑步時仍朝前照 */
  /* 檢視武器 */
  if(arm.ins>0){arm.ins-=dt/2.6;if(mouse.l||arm.aim||arm.rl>0||arm.sw||run)arm.ins=Math.min(arm.ins,0);const Z0=[0,0,0,0,0,0],k=1-Math.max(0,arm.ins),o=pchip([Z0,[-.10,.08,-.02,.25,1.05,.55],[-.08,.10,-.02,.10,1.15,.75],[-.02,.07,-.04,-.15,-.85,-.75],[-.02,.08,-.04,.05,-.95,-.60],Z0],[0,.18,.42,.60,.82,1],k);p=p.map((v,i)=>v+o[i]);}
  /* 臨界阻尼彈簧：所有姿勢切換都連續，連速度也不會突變 */
@@ -334,7 +334,7 @@ function muzzleFx(w,g){const f=arm.flash,on=f>.02&&cfg.muzzle>.01&&w.t==='gun'&&
 const MZW=[1.5,.82,.32],MZB=[.35,.8,1.6];
 function armHud(){stepBuffHud();const w=playing()?armHeld():null,x=$('xh'),am=$('ammo'),gun=w&&w.t!=='melee'&&w.t!=='glide',lt=w?.t==='light';$('cross').hidden=!!gun&&!lt;x.hidden=!gun||lt||arm.ads>.6&&w.t==='gun'||photo;if(gun){const mv=Math.hypot(player.vel.x,player.vel.z)/17;x.style.setProperty('--s',(w.t==='bow'?26*(1-arm.draw)+4:4+((w.sp??.02)+mv*.018+(player.ground?0:.02)+arm.heat*.02)*560).toFixed(1)+'px');}
  const hm=$('hitm');hm.style.opacity=Math.min(1,arm.hit);hm.classList.toggle('kill',arm.hit>1||headT>.4);
- am.hidden=!gun||!w;if(gun){const n=w.t==='hook'?'∞':w.mag?Math.ceil(magOf(arm.id||slots[selected])):null,r=w.am?ammoLeft(w):null,inf=gameMode==='creative',per=ammoPer(w),c4=shots.filter(s=>s.kind===w.k&&s.stuck).length,s=lt?`<b>${torchOn?Math.round(torchF0()*100)+'%':'關'}</b><p>${torchOn?'滾輪調整聚光　左鍵關燈':'左鍵開燈'}</p>`:`<b class="${w.mag&&n<=w.mag*.25?'low':''}">${n??(w.am?inf?'∞':r:inf?'∞':inventory[slots[selected]]??0)}</b>${w.mag?`<span>／${inf?'∞':r*per}</span>`:''}<p>${arm.rl>0?'裝填中':w.k==='c4'?(touch.on?w.zh:'左鍵投擲　右鍵引爆')+(c4?`（已安裝 ${c4}）`:''):w.mag&&n===0?touch.on?'點「裝填」':`按 ${keyName(cfg.keys.reload)} 裝填`:w.t==='use'?(touch.on?'按住「使用」　':'按住左鍵使用　')+w.zh:w.t==='hook'&&!touch.on?'左鍵發射　右鍵放開':w.zh+(w.lv?` +${w.lv}`:'')}</p>`;if(arm.hs!==s){arm.hs=s;am.innerHTML=s;}}
+ am.hidden=!gun||!w;if(gun){const n=w.t==='hook'?'∞':w.mag?Math.ceil(magOf(arm.id||slots[selected])):null,r=w.am?ammoLeft(w):null,inf=gameMode==='creative',per=ammoPer(w),c4=shots.filter(s=>s.kind===w.k&&s.stuck).length,s=lt?`<b>${torchOn?Math.round(torchF0()*100)+'%':'關'}</b><p>${touch.on?torchOn?'「更多」可調聚光':'按「開關」開燈':torchOn?'滾輪調整聚光　左鍵關燈':'左鍵開燈'}</p>`:`<b class="${w.mag&&n<=w.mag*.25?'low':''}">${n??(w.am?inf?'∞':r:inf?'∞':inventory[slots[selected]]??0)}</b>${w.mag?`<span>／${inf?'∞':r*per}</span>`:''}<p>${arm.rl>0?'裝填中':w.k==='c4'?(touch.on?w.zh:'左鍵投擲　右鍵引爆')+(c4?`（已安裝 ${c4}）`:''):w.mag&&n===0?touch.on?'點「裝填」':`按 ${keyName(cfg.keys.reload)} 裝填`:w.t==='use'?(touch.on?'按住「使用」　':'按住左鍵使用　')+w.zh:w.t==='hook'&&!touch.on?'左鍵發射　右鍵放開':w.zh+(w.lv?` +${w.lv}`:'')}</p>`;if(arm.hs!==s){arm.hs=s;am.innerHTML=s;}}
  const tr=$('tReload');if(tr)tr.hidden=!w?.mag;}
 function clearArms(){while(shots.length)killShot(0);decals.length=tracers.length=plumes.length=fires.length=slQ.length=0;wear.clear();smokes.length=pools.length=0;buffs.speed=buffs.guard=0;player.armor=0;for(const k in upg)delete upg[k];hookOff();for(const k in mags)delete mags[k];for(const c of cases){c.l=0;c.m.visible=false;}for(const b of balls){b.t=b.l=0;b.m.visible=false;}for(const s of shocks){s.t=9;s.m.visible=false;}for(const [,m] of dropM)scene.remove(m);dropM.clear();clearArm();clearFx();Object.assign(arm,{rx:0,ry:0,tx:0,ty:0,ads:0,fov:1,hit:0});}
 /* 製作、戰利品與目標 */

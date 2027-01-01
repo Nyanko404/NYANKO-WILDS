@@ -58,8 +58,17 @@ function caveStep(){
     const e=o+f*4+1,T=caveComps(nc,NY),ns=((NZ*W+NX)*16+NY)*CC_N,g=f^1;for(let j=0,q=0;q<T.length;j++,q+=CC_S){const w=q+g*4+1,m=ns+j;if(!(T[q]>>g&1)||stamp[m]===G||Math.max(A[e],T[w])>Math.min(A[e+2],T[w+2])||Math.max(A[e+1],T[w+1])>Math.min(A[e+3],T[w+3]))continue;stamp[m]=G;Q[t++]=m;}}}}
  if(sun!==cave.sun){cave.sun=sun;casAge.fill(0);}
 }
+/** 區塊是高柱子，外接球半徑大到幾乎剔除不掉；改用貼身的方盒。葉叢與草會超出方塊邊界，四周多留一格 */
+const boxF=new THREE.Frustum(),boxM=new THREE.Matrix4(),boxC=new THREE.Box3();
+function boxSet(c){boxF.setFromProjectionMatrix(boxM.multiplyMatrices(c.projectionMatrix,c.matrixWorldInverse));}
+function boxOut(c,sh){const g=c.solid.geometry,x=c.cx*CHUNK,z=c.cz*CHUNK,top=(c.high+MIN_Y+3)*B;if(!(top>-1e9))return false;const lo=c.solid.geometry.userData.cut&&deepPart(c.solid,g,sh)===1?g.userData.deepY-2*B:MIN_Y*B;boxC.min.set(x-B,lo,z-B);boxC.max.set(x+CHUNK+B,top,z+CHUNK+B);return !boxF.intersectsBox(boxC);}
+/** 陰影圖用：關掉照不到這一層的區塊，畫完還原 */
+const casHid=[];
+function casHide(c){boxSet(c);for(const k of chunks.values())if(k.solid.visible&&boxOut(k,true)){k.solid.visible=false;casHid.push(k.solid);}}
+function casShow(){for(const o of casHid)o.visible=true;casHid.length=0;}
 /** 主畫面開始前把看不到的東西關掉，畫完立刻還原：陰影、平面反射與探針仍看得到全部 */
 function caveHide(){const H=cave.hid;H.length=0;const off=o=>{if(o&&o.visible){o.visible=false;H.push(o);}};
- for(const c of chunks.values()){const v=c.vis??511;if(!v){off(c.solid);off(c.lava);}if(!(c.grass?.userData.dp?v:v&256))off(c.grass);for(const m of [c.water,c.glass])if(m)m.visible=v>0;}
+ /* 草只在 uGrassDist 內看得到，整塊都超出範圍就不必送進顯示卡 */const gd=grassMat.uniforms.uGrassDist.value+B,px=camera.position.x,pz=camera.position.z;boxSet(camera);
+ for(const c of chunks.values()){const v=c.vis??511;if(c.grass){const x=c.cx*CHUNK,z=c.cz*CHUNK,dx=Math.max(x-px,0,px-x-CHUNK),dz=Math.max(z-pz,0,pz-z-CHUNK);if(dx*dx+dz*dz>gd*gd)off(c.grass);}if(!v){off(c.solid);off(c.lava);}else if(boxOut(c,false)){off(c.solid);off(c.grass);}if(!(c.grass?.userData.dp?v:v&256))off(c.grass);for(const m of [c.water,c.glass])if(m)m.visible=v>0;}
  if(!cave.far)for(const t of farDraw)off(t.m);for(const t of farDraw)if(t.w)t.w.visible=cave.far;if(!cave.deep)for(const t of hallDraw)off(t.m);for(const t of hallDraw)if(t.w)t.w.visible=cave.deep;}
 function caveShow(){for(const o of cave.hid)o.visible=true;cave.hid.length=0;}

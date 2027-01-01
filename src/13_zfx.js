@@ -9,15 +9,15 @@ function stepWeather(dt,active){
  stepUnder(dt);
  const x=Math.floor(player.pos.x/B),z=Math.floor(player.pos.z/B),b=BIOMES[biomeCode(x,z)],K=v=>1-Math.exp(-dt*v),W=weather;
  if(active){dayClock+=dt*86400/(cfg.dayLength*60)*timeScale;if(dayClock>=86400){dayClock-=86400;day++;if(gameMode==='survival')goal('night');}wxHold-=dt;if(wxHold<=0&&wxAuto){const r=Math.random();setWeather(r<.42?'clear':r<.62?'cloudy':b.hot?(r<.86?'sand':'clear'):r<.80?(b.cold?'snow':'rain'):r<.89?'storm':r<.93?'hail':'fog');}}
- const w=WX[W.target],L=LVK[W.level],auto=wxAuto,dry=auto&&b.hot&&w.r>0&&W.target!=='sand';W.ptype=w.r?(w.p??'rain'):W.ptype;if(w.r&&b.cold&&W.ptype==='rain')W.ptype='snow';
+ const w=WX[W.target],L=LVK[W.level],auto=wxAuto,dry=dim||auto&&b.hot&&w.r>0&&W.target!=='sand';W.ptype=w.r?(w.p??'rain'):W.ptype;if(w.r&&b.cold&&W.ptype==='rain')W.ptype='snow';
  const prec=dry?0:w.r?Math.min(1,L*(W.target==='storm'?1.05:.9)):0,snow=W.ptype==='snow',rainy=W.ptype==='rain'||W.ptype==='hail',fogT=W.target==='fog'?[6,15,34,85][W.level]:W.target==='sand'?[4,10,22,46][W.level]:snow&&prec?1+[1,3,9,26][W.level]:1+prec*[1,2,4.5,10][W.level];
  W.cloud=mix(W.cloud,dry?Math.min(w.c,.6):w.r?Math.max(w.c,.8+L*.17):W.target==='cloudy'?[.52,.66,.8,.95][W.level]:w.c,K(.22));const pr=W.rain;W.rain=mix(W.rain,prec,K(.45));
  W.wet=mix(W.wet,rainy?Math.min(1,prec*1.25+(prec?.15:0)):0,K(prec?.14*(1+L):b.hot?.06:.022));W.cover=cfg.snowCover?clamp(W.cover+dt*(snow&&prec?.012+L*.028:-(b.cold?.001:rainy&&prec?.05:.010)),0,snow&&prec?Math.max(W.cover,.45+L*.5):1):0;
- W.dust=mix(W.dust,W.target==='sand'?Math.min(1,.35+L*.6):0,K(.5));W.ash=mix(W.ash,b.ash?1:0,K(.5));W.mist=mix(W.mist,Math.max(b.mist?.8:0,W.target==='fog'?.4+L*.6:0),K(.3));W.fog=mix(W.fog,(fogT>3?Math.max(1,b.fog):b.fog)*fogT,K(.35));
+ W.dust=mix(W.dust,W.target==='sand'?Math.min(1,.35+L*.6):0,K(.5));W.ash=mix(W.ash,b.ash&&!dim?1:0,K(.5));W.mist=mix(W.mist,Math.max(b.mist?.8:0,W.target==='fog'?.4+L*.6:0),K(.3));W.fog=mix(W.fog,(fogT>3?Math.max(1,b.fog):b.fog)*fogT,K(.35));
  W.wind=mix(W.wind,(W.target==='storm'?1.2:W.target==='sand'?2.2:snow?1.5:.7)*(w.r?L:0),K(.5));
  /* 雨停後的彩虹 */
  if(cfg.rainbow&&pr>.12&&W.rain<=.12&&rainy&&U.uDay.value>.4)W.bow=1;W.bow=Math.max(0,W.bow-dt/100);U.uRainbow.value=mix(U.uRainbow.value,cfg.rainbow&&W.bow>0?Math.min(1,W.bow*4):0,K(.6));
- U.uRainK.value=rainy?W.rain:0;U.uCloud.value=Math.min(1,W.cloud);U.uWet.value=W.wet;U.uAsh.value=W.ash;U.uMist.value=W.mist;U.uBiomeFog.value=W.fog;{/* 人在地底時天空照不進來：霧變淡，視線盡頭是黑暗而不是天空色 */const p=camera.position,h=column(Math.floor(p.x/B),Math.floor(p.z/B)).h,t=clamp((Math.min(h,SEA)-p.y/B-7)/14,0,1);U.uCave.value+=(t-U.uCave.value)*(Math.abs(t-U.uCave.value)>.9?1:Math.min(1,dt*2.5));}U.uSnowC.value=W.cover;U.uDust.value=W.dust;
+ U.uRainK.value=rainy?W.rain:0;U.uCloud.value=Math.min(1,W.cloud);U.uWet.value=W.wet;U.uAsh.value=W.ash;U.uMist.value=W.mist;U.uBiomeFog.value=W.fog;{/* 人在地底時天空照不進來：霧變淡，視線盡頭是黑暗而不是天空色 */const p=camera.position,h=column(Math.floor(p.x/B),Math.floor(p.z/B)).h,t=dim?1:clamp((Math.min(h,SEA)-p.y/B-7)/14,0,1);U.uCave.value+=(t-U.uCave.value)*(Math.abs(t-U.uCave.value)>.9?1:Math.min(1,dt*2.5));}U.uSnowC.value=W.cover;U.uDust.value=W.dust;
  const an=performance.now()*.00003;U.uWind.value.set(Math.cos(an),Math.sin(an*1.3)).normalize();U.uGust.value=mix(U.uGust.value,.7+W.wind*1.3*(.75+.25*Math.sin(performance.now()*.0011))+.5*(Math.sin(performance.now()*.0004)+1)*.5,K(.8));
  wxOx+=U.uWind.value.x*U.uGust.value*dt*6;wxOz+=U.uWind.value.y*U.uGust.value*dt*6;for(const m of [wxMat,ambMat])m.uniforms.uWxO.value.set(wxOx,wxOz);
  W.flash=Math.max(0,W.flash-dt*5);
@@ -104,13 +104,21 @@ let torchOn=false,torchK=0;const _tq=new THREE.Quaternion();
 let torchF=.45,torchSv=0;const torchF0=()=>clamp(+cfg.torchFocus||0,0,1),DEG=Math.PI/180;
 const holdLight=()=>armHeld()?.t==='light';
 function torchWheel(d){if(!torchOn||!holdLight())return false;const o=torchF0();cfg.torchFocus=clamp(Math.round((o-d*.0008)*100)/100,0,1);if(cfg.torchFocus!==o){clearTimeout(torchSv);torchSv=setTimeout(saveCfg,600);}return true;}
+/** 觸控沒有滾輪：按一下依序切換廣、中、遠 */
+const TORCH_F=[[0,'廣'],[.45,'中'],[1,'遠']],torchFi=()=>{const f=torchF0();return f<.23?0:f<.73?1:2;};
+function torchCycle(){cfg.torchFocus=TORCH_F[(torchFi()+1)%3][0];saveCfg();hudDirty=true;}
 function toggleTorch(){torchOn=!torchOn;sfx('click');if(!holdLight())notify(torchOn?'手電筒開啟':'手電筒關閉');}
-function stepTorch(dt){const hl=holdLight();torchF=mix(torchF,torchF0(),1-Math.exp(-dt*12));torchK=mix(torchK,torchOn&&!player.dead&&gameStarted?1:0,1-Math.exp(-dt*22));const p=player.pos,S=U.uSpot.value;if(torchK<.01){S.w=0;torchB.p=0;return;}_tq.slerp(camera.quaternion,1-Math.exp(-dt*16));if(_tq.angleTo(camera.quaternion)>1)_tq.copy(camera.quaternion);const r=V3(1.1,-.7,-.3).applyQuaternion(camera.quaternion);
+/** 手上的登山手電筒：光從燈頭射出，方向跟著握把擺動（靜止時正對準星，見 stepArm 的姿勢）。回傳 false 表示手上的模型沒有顯示 */
+const _ld=new THREE.Vector3(),_lp=new THREE.Vector3(),_tl=new THREE.Vector3(),_td=new THREE.Quaternion();
+function torchLens(){if(!arm.g||photo||!(body.view?body.wg.visible:handScene.visible))return false;_tl.copy(armPt(.172,0));
+ if(body.view)_td.setFromEuler(new THREE.Euler(pitch,yaw,0,'YXZ'));else _td.copy(arm.g.quaternion);
+ /* 貼著牆時燈頭會伸進方塊裡，往眼睛的方向退回來，光才不會整個消失 */const p=player.pos,ex=p.x,ey=p.y+player.eye,ez=p.z;for(let k=0;k<5&&T_OPAQUE[getWorldBlock(Math.floor(_tl.x/B),Math.floor(_tl.y/B),Math.floor(_tl.z/B))];k++){_tl.x+=(ex-_tl.x)*.4;_tl.y+=(ey-_tl.y)*.4;_tl.z+=(ez-_tl.z)*.4;}return true;}
+function stepTorch(dt){const hl=holdLight();torchF=mix(torchF,torchF0(),1-Math.exp(-dt*12));torchK=mix(torchK,torchOn&&!player.dead&&gameStarted?1:0,1-Math.exp(-dt*22));const p=player.pos,S=U.uSpot.value;if(torchK<.01){if(S.w>0){S.w=0;U.uSpotM.value.x=1;}else U.uSpotM.value.x*=Math.exp(-dt*9);torchB.p=0;return;}_tq.slerp(camera.quaternion,1-Math.exp(-dt*16));if(_tq.angleTo(camera.quaternion)>1)_tq.copy(camera.quaternion);const r=V3(1.1,-.7,-.3).applyQuaternion(camera.quaternion);
  /* 一般手電筒（按鍵開關）固定原本的光束 */let R=150,gain=1;const C=U.uSpotK.value;if(hl){const e=1-torchF,a=(6+44*e*e)*DEG,b=(2.2+22*e*e)*DEG;C.set(Math.cos(a),Math.cos(a*.62),Math.cos(b),Math.cos(b*.38));R=mix(105,270,torchF);gain=clamp(Math.pow((1-Math.cos(20*DEG))/(1-Math.cos(a*.8)),.62),.42,5.5);}else C.set(.885,.955,.965,.995);
- S.set(p.x+r.x,p.y+player.eye+r.y,p.z+r.z,R);U.uSpotD.value.set(0,0,-1).applyQuaternion(_tq);const k=95*torchK*cfg.torchPower*gain*(hl?1.8:1);U.uSpotC.value.set(k,k*.93,k*.80);
+ if(hl&&torchLens()){S.set(_tl.x,_tl.y,_tl.z,R);U.uSpotD.value.set(0,0,-1).applyQuaternion(_td);}else{S.set(p.x+r.x,p.y+player.eye+r.y,p.z+r.z,R);U.uSpotD.value.set(0,0,-1).applyQuaternion(_tq);}{/* 光束在世界裡移動時，霧的歷史畫面要更快換新 */const D=U.uSpotD.value,M=U.uSpotM.value,v=Math.acos(clamp(D.dot(_ld),-1,1))/.012+_lp.distanceTo(S)/.6;M.x=Math.max(clamp(v,0,1),M.x*Math.exp(-dt*9));if(M.x<.02)M.x=0;M.y=hl?.1:1e3;_ld.copy(D);_lp.set(S.x,S.y,S.z);}const k=95*torchK*cfg.torchPower*gain*(hl?1.8:1);U.uSpotC.value.set(k,k*.93,k*.80);
  if(frameNo%3===0){const h=pick(false,Math.min(R,120)),d=h?h.t:0,q=h?14*torchK*cfg.torchPower*(1-(d/125)**2)*smooth(d,1,7):0,o=camera.position;torchB.p=mix(torchB.p,q,.45);if(h){const m=d*.84;torchB.x=o.x+camDir.x*m;torchB.y=o.y+camDir.y*m;torchB.z=o.z+camDir.z*m;}}}
 /* ───── 放置方塊的彈入過渡 ───── */
 const pops=[];function popBlock(x,y,z,id){if(cfg.blockAnim&&!MODEL[id]&&!isDoor(id)&&!isPlant(id)&&!isTorch(id)&&!T_LIQUID[id]&&pops.length<24)pops.push({x,y,z,id,t:0});}
 function stepPops(dt){for(let i=pops.length-1;i>=0;i--){const p=pops[i];p.t+=dt/.20;if(p.t>=1||getWorldBlock(p.x,p.y,p.z)!==p.id){pops.splice(i,1);continue;}const s=1+.13*Math.pow(1-p.t,2)*Math.cos(p.t*7);if(s>1.002&&!MODEL[p.id])putCube((p.x+.5)*B,(p.y+.5)*B,(p.z+.5)*B,B*s,[0,0,0,1],p.id,0,1,tintOf(p.id,p.x*B,p.z*B));}}
-function stepFx(dt){heldCube();stepSoaks(dt);stepFluid(dt);stepTorch(dt);stepPops(dt);boltT+=dt;boMesh.visible=boltT<.34;if(boMesh.visible)boMat.uniforms.uA.value=(1-boltT/.34)*(.55+.45*Math.sin(boltT*95));}
+function stepFx(dt){heldCube();stepSoaks(dt);stepFluid(dt);stepPops(dt);boltT+=dt;boMesh.visible=boltT<.34;if(boMesh.visible)boMat.uniforms.uA.value=(1-boltT/.34)*(.55+.45*Math.sin(boltT*95));}
 function clearFx(){body.view=0;fl.n=0;soaks.length=pops.length=0;weather.cover=weather.bow=weather.dust=0;player.wetK=player.mud=0;boltT=9;}

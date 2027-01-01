@@ -1,7 +1,7 @@
 /* ───── 新增方塊：日式建材、造景、彩色建材與模型方塊 ─────
    方塊編號接在裝備之後（163–255）；貼圖層接在武器材質之後（113 起），用 TILE_OF 對映。
    模型方塊由盒子、圓柱與斜面組成，直接合併進區塊網格，不會增加繪製次數。 */
-const T0=113,TN=['VERM','CEDAR','PLASTER','SHOJI','KAWARA','THATCH','TATAMI','BAMBOO','WOVEN','BEAM','NOREN_R','NOREN_B','KOMO','ROPE','PAPER','SEIGAIHA','ASANOHA','PAVE','MOSSY','RAKED','GRANITE','BLACK','FUSUMA','CHO_R','CHO_W','CHERRY_PLANK','ACACIA_PLANK','MARBLE','BLACK_MARBLE','MUD_BRICK','BLACK_BRICK','DEEP_BRICK','SAND_BRICK','HAY','CAT','FUR','PAW','MAPLE_LEAF','RUBY','JADE','STEEL','SILVER','WOOL_Y','WOOL_G','WOOL_P','WOOL_V','WOOL_K','WOOL_O','GLZ_W','GLZ_B','GLZ_R','GLZ_G','GLZ_Y','GLZ_P','NEON_W','NEON_P','NEON_C','PAMPAS','HYDRANGEA','LILY','BAMBOO_LEAF','PETALS','NOTICE','TL_SQ','TL_SENTO','TL_HEX','TL_SCALE','TL_SUB','TL_HERR','TL_ASA','TL_SHIP','TL_ICHI','TL_AZUL','TL_ZELL','TL_MOSA','TL_CHECK','TL_MARB','TL_TERR','TL_GATO','TL_COTTA','TL_LEAF','TL_ANTQ','TL_NAMAKO'],T={};TN.forEach((k,i)=>T[k]=T0+i);
+const T0=113,TN=['VERM','CEDAR','PLASTER','SHOJI','KAWARA','THATCH','TATAMI','BAMBOO','WOVEN','BEAM','NOREN_R','NOREN_B','KOMO','ROPE','PAPER','SEIGAIHA','ASANOHA','PAVE','MOSSY','RAKED','GRANITE','BLACK','FUSUMA','CHO_R','CHO_W','CHERRY_PLANK','ACACIA_PLANK','MARBLE','BLACK_MARBLE','MUD_BRICK','BLACK_BRICK','DEEP_BRICK','SAND_BRICK','HAY','CAT','FUR','PAW','MAPLE_LEAF','RUBY','JADE','STEEL','SILVER','WOOL_Y','WOOL_G','WOOL_P','WOOL_V','WOOL_K','WOOL_O','GLZ_W','GLZ_B','GLZ_R','GLZ_G','GLZ_Y','GLZ_P','NEON_W','NEON_P','NEON_C','PAMPAS','HYDRANGEA','LILY','BAMBOO_LEAF','PETALS','NOTICE','S_REDORE','S_LAPORE','S_NETHER','S_END','S_NBRICK','S_PORTAL','S_SOUL','S_QZORE','S_GLASS','S_HIDE','S_DEBRIS','S_IRON','TL_SQ','TL_SENTO','TL_HEX','TL_SCALE','TL_SUB','TL_HERR','TL_ASA','TL_SHIP','TL_ICHI','TL_AZUL','TL_ZELL','TL_MOSA','TL_CHECK','TL_MARB','TL_TERR','TL_GATO','TL_COTTA','TL_LEAF','TL_ANTQ','TL_NAMAKO'],T={};TN.forEach((k,i)=>T[k]=T0+i);
 const LAYERS=T0+TN.length-1;
 const isTile=i=>i<=LAYERS;
 /* [編號,鍵,名稱,主色,主貼圖,類別,硬度]；類別 w 木 r 石 d 土 c 布 l 葉 p 植物 g 發光 m 礦物 */
@@ -22,7 +22,7 @@ const NB_CLASS={},ROT4=[217,221,225],DIRS=[[0,-1],[1,0],[0,1],[-1,0]];
 const baseOf=id=>id>=217&&id<=228?217+((id-217)&~3):id,isRot=id=>id>=217&&id<=228;
 for(const [id,k,zh,col,tile,cls,hd] of NEWB){BLOCK[k]=id;for(let i=0;i<(isRot(id)?4:1);i++){const q=id+i;names[q]=zh;palette[q]=col;TILE_OF[q]=tile;NB_CLASS[q]=cls;}const st={w:'wood',r:'brick',c:'wool',d:'granular',l:'foliage',g:'glow',m:k==='RUBY'||k==='JADE'?'gem':'metal'}[cls];if(st)for(let i=0;i<(isRot(id)?4:1);i++)STYLE[id+i]=st;creativeBlocks.push(id);}
 /* 模型方塊：不是整塊立方體 */
-const MODEL=new Uint8Array(256);for(let i=215;i<256;i++)MODEL[i]=1;MODEL[BLOCK.SHOJI_DOOR]=0;
+const MODEL=new Uint8Array(512);for(let i=215;i<256;i++)MODEL[i]=1;MODEL[BLOCK.SHOJI_DOOR]=0;
 for(const id of [BLOCK.PETALS,BLOCK.NOREN_R,BLOCK.NOREN_B,BLOCK.CHOCHIN_R,BLOCK.CHOCHIN_W,BLOCK.SHIMENAWA,BLOCK.SUZU])SOFT_B[id]=1;/* 可穿過 */
 const T_COVER=inSet(217,218,219,220,221,222,223,224,233,236);/* 遮雨 */
 const T_DOOR=inSet(BLOCK.DOOR,BLOCK.SHOJI_DOOR),isDoor=id=>T_DOOR[id]===1;
@@ -57,6 +57,7 @@ const LINK={239:n=>L_TORII[n]===1,240:n=>n===240,242:n=>n===242||T_OPAQUE[n]===1
 /** 鄰居狀態：-x +x -z +z 上 下；斜屋頂與石階改存轉角型態 */
 function modelMask(id,at,x,y,z){
  if(isRot(id)){const b=baseOf(id),k=id-b,[dx,dz]=DIRS[k],s=q=>q>=b&&q<b+4?q-b:-1,hi=s(at(x+dx,y,z+dz)),lo=s(at(x-dx,y,z-dz)),r=(hi-k)&3,q=(lo-k)&3;const [lx,lz]=DIRS[k+3&3],t=hi>=0&&r===1?1:hi>=0&&r===3?2:lo>=0&&q===1?3:lo>=0&&q===3?4:0;return b===225||t?t:(at(x+lx,y,z+lz)===id?8:0)|(at(x-lx,y,z-lz)===id?16:0);}
+ if(META_M[id])return blockMeta.get(coordKey(x,y,z))??0;if(id===BLOCK.WIRE||id===BLOCK.WIRE_ON)return wireMask(at,x,y,z);
  const f=LINK[id];if(!f)return 0;let m=0;if(f(at(x-1,y,z)))m|=1;if(f(at(x+1,y,z)))m|=2;if(f(at(x,y,z-1)))m|=4;if(f(at(x,y,z+1)))m|=8;if(f(at(x,y+1,z)))m|=16;if(f(at(x,y-1,z)))m|=32;if(HANGS[id]){/* 兩側有牆就夾在中間，只靠一面牆就與牆面平行 */const s=(a,b)=>at(x+a,y,z+b)===id,X=(m&1)+(m>>1&1),Z=(m>>2&1)+(m>>3&1);return s(1,0)||s(-1,0)?0:s(0,1)||s(0,-1)?4:X===2?0:Z===2?4:X&&!Z?4:0;}if(id===BLOCK.BAMBOO)m=m>>4|Math.floor(rand3(x,y,z,77)*4)<<2|Math.floor(rand2(x,z,78)*4)<<4;if(id===239){/* 64／128：這一側緊鄰鳥居柱 */const X=!axisTurn(m),p=s=>at(X?x+s:x,y,X?z:z+s)===237;m|=(p(-1)?64:0)|(p(1)?128:0);}return m;}
 const HANGS=inSet(245,246,252),_models=new Map();
 function modelOf(id,at,x,y,z){const m=modelMask(id,at,x,y,z),k=id*256+m;let g=_models.get(k);if(!g){g=buildModel(id,m);_models.set(k,g);}return g;}
@@ -72,6 +73,7 @@ function slopeModel(M,m,top,side,E){const c=m&7,nb=m>>3;
 function axisTurn(m){const x=(m&1)+(m>>1&1),z=(m>>2&1)+(m>>3&1);return z>x?1:0;}
 function buildModel(id,m){
  const M=new Model(),ax=axisTurn(m),lo=ax?m>>2&1:m&1,hi=ax?m>>3&1:m>>1&1,up=m>>4&1,dn=m>>5&1,b=baseOf(id);
+ if(SURV_MODEL[id])return SURV_MODEL[id](M,m);
  const R=T.VERM,K=T.BLACK,W=T.BEAM,S=T.GRANITE,P=T.PAPER,G=111,LW=BLOCK.BIRCH_PLANKS;
  if(b===217)return slopeModel(M,m,T.KAWARA,T.CEDAR,.14).turn(id-b);
  if(b===221)return slopeModel(M,m,T.THATCH,T.THATCH,.24).turn(id-b);
@@ -119,7 +121,7 @@ function modelBounds(id,x,y,z){const M=modelOf(id,getWorldBlock,x,y,z);if(M.sel)
 const _rn=[0,0,0],_sel1=[null];
 function rayBoxes(L,ox,oy,oz,dx,dy,dz,max){let best=-1;for(const b of L){let a=0,c=max,k=-1,ok=true;for(let i=0;i<3;i++){const d=i===0?dx:i===1?dy:dz,o=i===0?ox:i===1?oy:oz,v=1/(d||1e-9);let t0=(b[i]-o)*v,t1=(b[i+3]-o)*v;if(t0>t1){const q=t0;t0=t1;t1=q;}if(t0>a){a=t0;k=i;}if(t1<c)c=t1;if(a>c){ok=false;break;}}if(ok&&(best<0||a<best)){best=a;_rn[0]=_rn[1]=_rn[2]=0;if(k>=0)_rn[k]=-Math.sign(k===0?dx:k===1?dy:dz);else _rn[1]=1;}}return best;}
 /** 世界座標的盒子是否碰到實心方塊；邊界相貼不算 */
-function solidAABB(x0,y0,z0,x1,y1,z1){const X0=Math.floor(x0/B),X1=Math.floor(x1/B),Y0=Math.floor(y0/B),Y1=Math.floor(y1/B),Z0=Math.floor(z0/B),Z1=Math.floor(z1/B);for(let y=Y0;y<=Y1;y++)for(let z=Z0;z<=Z1;z++)for(let x=X0;x<=X1;x++){const id=getWorldBlock(x,y,z);if(passable(id))continue;if(!MODEL[id])return true;for(const b of boxesAt(id,x,y,z))if(x1>(x+b[0])*B&&x0<(x+b[3])*B&&y1>(y+b[1])*B&&y0<(y+b[4])*B&&z1>(z+b[2])*B&&z0<(z+b[5])*B)return true;}return false;}
+function solidAABB(x0,y0,z0,x1,y1,z1){const X0=Math.floor(x0/B),X1=Math.floor(x1/B),Y0=Math.floor(y0/B),Y1=Math.floor(y1/B),Z0=Math.floor(z0/B),Z1=Math.floor(z1/B);/* 柵欄高一格半，要多看下面一格 */for(let y=Y0-1;y<=Y1;y++)for(let z=Z0;z<=Z1;z++)for(let x=X0;x<=X1;x++){const id=getWorldBlock(x,y,z);if(y<Y0&&!MODEL[id]||passable(id))continue;if(!MODEL[id])return true;for(const b of boxesAt(id,x,y,z))if(x1>(x+b[0])*B&&x0<(x+b[3])*B&&y1>(y+b[1])*B&&y0<(y+b[4])*B&&z1>(z+b[2])*B&&z0<(z+b[5])*B)return true;}return false;}
 /** 腳底範圍內、高度介於 lo～hi 的最高落腳面；沒有就回傳 -Infinity */
 function supportTop(x0,z0,x1,z1,hi,lo){const X0=Math.floor(x0/B),X1=Math.floor(x1/B),Z0=Math.floor(z0/B),Z1=Math.floor(z1/B);let r=-Infinity;for(let y=Math.floor(hi/B);y>=Math.floor(lo/B)-1;y--){for(let z=Z0;z<=Z1;z++)for(let x=X0;x<=X1;x++){const id=getWorldBlock(x,y,z);if(passable(id))continue;if(!MODEL[id]){const t=(y+1)*B;if(t<=hi&&t>=lo&&t>r)r=t;}else for(const b of boxesAt(id,x,y,z)){const t=(y+b[4])*B;if(t<=hi&&t>=lo&&t>r&&x1>(x+b[0])*B&&x0<(x+b[3])*B&&z1>(z+b[2])*B&&z0<(z+b[5])*B)r=t;}}if(r>-Infinity&&r>=y*B)return r;}return r;}
 /** 頭頂範圍內最低的天花板；沒有就回傳 Infinity */

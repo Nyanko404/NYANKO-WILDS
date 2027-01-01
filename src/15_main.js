@@ -2,8 +2,8 @@
 let bgMs=0,farWait=0,dtS=1/60,dtE=0,lastT=0,fps=60,stopped=false,dynT=0,exT=0,sunT=0,bootN=0,menuYaw=.6;
 function simulate(dt,active){
  flashLights.length=0;
- if(active||screenName==='inventory'){stepWater(dt);stepLava(dt);stepVolcano(dt);stepPlayer(dt,active);updateAim(active);if(!photo)stepActions(dt,active);spawnStep(dt);stepMobs(dt);stepFish(dt);stepVillagers(dt,performance.now());stepFelling(dt);exT-=dt;if(exT<0){exT=.7;explore();}}
- stepCubes(dt);const t=U.uTime.value;stepDrops(dt,t);stepFallers(dt);stepFuses(dt,t);stepDoors(dt);stepArmsFx(dt);stepFx(dt);
+ if(active||screenName==='inventory'){stepWater(dt);stepLava(dt);if(!dim)stepVolcano(dt);stepPlayer(dt,active);updateAim(active);if(!photo)stepActions(dt,active);spawnStep(dt);stepMobs(dt);if(!dim)stepFish(dt);stepVillagers(dt,performance.now());stepFelling(dt);exT-=dt;if(exT<0){exT=.7;explore();}}
+ stepCubes(dt);if(active||screenName==='inventory')stepSurv(dt,active);const t=U.uTime.value;stepDrops(dt,t);stepFallers(dt);stepFuses(dt,t);stepDoors(dt);stepArmsFx(dt);stepFx(dt);
 }
 /** 動態解析度：看顯示卡實際花的時間，不看會被垂直同步鎖住的幀率。以 5% 為一格，並留緩衝避免來回跳 */
 let dynWait=0,dynBad=0;
@@ -12,15 +12,23 @@ function dynStep(dt){dynT-=dt;if(dynT>0||frameNo<60)return;dynT=.5;const bud=100
  if(r<.97){dynWait=6;if(cfg.sched&&L<1||cfg.sched&&(dx.on||dynScale<=.75)&&L<3){schedSet(L+1);dynT=.8;return;}s=dynScale*Math.max(.75,Math.sqrt(r*.97));if(cfg.sched&&L<3)s=Math.max(s,.75);}
  else if((dynWait-=1)<0&&(has?r>1.3:r>1)){if(L>1||L&&dynScale>=1){dynWait=has?6:16;schedSet(L-1);return;}if(dynScale<1){s=dynScale+.05;dynWait=has?4:16;}}
  if(dx.on){/* DLSS 模式只往下降一檔就停住：換解析度會重建資源，不能來回跳。算圖超過 24 毫秒才考慮 */if(cfg.dynRes&&has&&ms>24&&L>=3&&dynScale>.7&&!dx.force){if(++dynBad>5){dynBad=0;const b=dx.sc(),k=b*dynScale,n=k>.62?.58:k>.54?.5:k>.45&&ms>40?.333:0;if(n){dynScale=n/b;gpuT.n=0;resizeTargets();}}}else dynBad=0;return;}s=clamp(Math.round(s*20)/20,.5,1);if(s!==dynScale){dynScale=s;gpuT.n=0;resizeTargets();}}
+/** 主選單攝影機高度：平常在出生點上方 27，路徑前方有山壁或樹冠時提早升高，不會穿進地裡 */
+let menuH=NaN,menuNeed=0,menuT=0;
+function menuEye(p,dt){
+ if((menuT-=dt)<=0||menuH!==menuH){menuT=.4;let top=-1e9;const lo=Math.floor(p.y/B);
+  for(const a of [0,.05,.1,.15])for(const r of [22,28,34,40]){const x=Math.floor((p.x+Math.sin(menuYaw+a)*r)/B),z=Math.floor((p.z+Math.cos(menuYaw+a)*r)/B);for(let y=MIN_Y+WORLD_H-1;y>lo&&y>top;y--)if(getWorldBlock(x,y,z)){top=y;break;}}
+  menuNeed=Math.max(p.y+27,(top+1)*B+6);}
+ /* 區塊剛載入時可能已經在石頭裡：直接跳到定點，其餘時候慢慢移動 */
+ if(!(Math.abs(menuNeed-menuH)<60)||getWorldBlock(Math.floor(camera.position.x/B),Math.floor(menuH/B),Math.floor(camera.position.z/B)))menuH=Math.max(menuNeed,menuH||0);else menuH=mix(menuH,menuNeed,1-Math.exp(-dt*.8));return menuH;}
 function frame(now,manual){
  if(stopped)return;if(manual!==true){pace.schedule();if(!pace.ok(now))return;}/* 暫停或開著選單時約 30 幀就夠，讓電腦休息 */if(manual!==true&&!holding&&gameStarted&&!playing()&&screenName!=='inventory'&&!photo&&now-lastT<30)return;if(holding&&manual!==true){lastT=now;fg.pend=false;return;}if(manual!==true){fg.tick(now);/* 補幀乙拍：只把算好的這一幀顯示出來 */if(fg.pend){fg.pend=false;if(fg.run){renderer.info.reset();fg.show();return;}}}const raw=Math.max(.001,(now-lastT)/1000);lastT=now;fps+=(1/raw-fps)*.06;
  /* 幀時間平滑：畫面間隔忽長忽短時，動作仍等速前進；誤差會慢慢補回，不影響總時間 */
  if(raw>.12||manual===true){dtS=Math.min(raw,.05);dtE=0;}else{dtE+=raw;dtS+=(raw-dtS)*.12;dtS=clamp(dtS+(dtE-dtS)*.08,.001,.05);dtE=clamp(dtE-dtS,-.1,.1);}const dt=dtS;
  const active=playing(),idle=!gameStarted;
- if(idle){/* 主選單：在出生點上空緩慢環視 */menuYaw+=dt*(cfg.reducedMotion?0:.018);const p=player.pos;camera.position.set(p.x+Math.sin(menuYaw)*34,p.y+27,p.z+Math.cos(menuYaw)*34);camera.rotation.set(-.16,menuYaw,0,'YXZ');if(camera.fov!==64){camera.fov=64;camera.updateProjectionMatrix();}post.zoom=post.hurt=0;aim=aimMob=null;stepVillagers(dt,now);}
+ if(idle){/* 主選單：在出生點上空緩慢環視 */menuYaw+=dt*(cfg.reducedMotion?0:.018);const p=player.pos;camera.position.set(p.x+Math.sin(menuYaw)*34,menuEye(p,dt),p.z+Math.cos(menuYaw)*34);camera.rotation.set(-.16,menuYaw,0,'YXZ');if(camera.fov!==64){camera.fov=64;camera.updateProjectionMatrix();}post.zoom=post.hurt=0;aim=aimMob=null;stepVillagers(dt,now);}
  const live=active||idle||screenName==='inventory',sdt=live?dt:0;
- const c0=performance.now();updateChunks();const edits=dirtyMeshes.size;if(chunks.size<30)buildChunkStep(14);else if(!edits)/* 額度隨幀率縮放；一般移動每秒只需十幾毫秒，剛傳送時才放寬 */buildChunkStep(Math.min(sched.budget*.6,(queue.length>60?300:140)/Math.max(30,fps)));/* 背景工作互相讓路：這一幀已經蓋了區塊，遠景與體素上傳就延到下一幀，最多延 3 幀 */bgMs=performance.now()-c0;if(!building&&queue.length<4&&(bgMs<sched.budget*.3||++farWait>3)){farWait=0;stepFar(Math.min(1.2,sched.budget*.4));}const bg=bgMs=performance.now()-c0;stepWeather(sdt,active||screenName==='inventory');if(gameStarted){const n=Math.max(1,Math.ceil(sdt/.034));for(let i=0;i<n;i++)simulate(sdt/n,active);}else{cubeN=0;flashLights.length=0;}
- ambientEmit(sdt,now/1000);stepParticles(sdt,now);flushDirtyMeshes(6,Math.max(4,sched.budget));updateOutline(active&&!photo&&!aimMob?aim:null);stepHand(sdt);stepBody(sdt);stepAudio(dt);
+ const c0=performance.now();updateChunks();const edits=dirtyMeshes.size;if(chunks.size<30)buildChunkStep(14);else if(!edits)/* 額度隨幀率縮放；一般移動每秒只需十幾毫秒，剛傳送時才放寬 */buildChunkStep(Math.min(sched.budget*.6,(queue.length>60?300:140)/Math.max(30,fps)));/* 背景工作互相讓路：這一幀已經蓋了區塊，遠景與體素上傳就延到下一幀，最多延 3 幀 */bgMs=performance.now()-c0;if(!building&&queue.length<4&&(bgMs<sched.budget*.3||++farWait>3)){farWait=0;if(!dim)stepFar(Math.min(1.2,sched.budget*.4));}const bg=bgMs=performance.now()-c0;stepWeather(sdt,active||screenName==='inventory');if(gameStarted){const n=Math.max(1,Math.ceil(sdt/.034));for(let i=0;i<n;i++)simulate(sdt/n,active);}else{cubeN=0;flashLights.length=0;}
+ ambientEmit(sdt,now/1000);stepParticles(sdt,now);flushDirtyMeshes(6,Math.max(4,sched.budget));updateOutline(active&&!photo&&!aimMob?aim:null);stepHand(sdt);stepBody(sdt);stepGear(sdt);drawLine();/* 等手與身體的姿勢算完，光束才不會慢一幀 */stepTorch(sdt);stepAudio(dt);
  /* 自動對焦與太陽遮蔽 */
  sunT-=dt;if(sunT<0){sunT=.12;const f=aim?.t??pick(false,150)?.t??90;post.target=f;sunBlocked=false;const s=U.uTrueSun.value,o=camera.position;if(s.y>0)for(let i=1;i<44;i++){const k=i*4.5;if(T_OPAQUE[getWorldBlock(Math.floor((o.x+s.x*k)/B),Math.floor((o.y+s.y*k)/B),Math.floor((o.z+s.z*k)/B))]){sunBlocked=true;break;}}}
  post.focus=mix(post.focus,post.target??30,1-Math.exp(-dt*5));
@@ -65,7 +73,7 @@ async function bootRun(){
  guard.set('預載模型');await preloadAll((d,n)=>{say(`正在預載模型與圖示 ${d}／${n}`);bar(.85+.06*d/n);});
  guard.set('第一次繪圖');say('正在準備畫面');let t=performance.now(),ms=0;lastT=t-16;
  for(const k of [.3,.5,.75,1]){softK=k;resizeTargets();let best=1e9;for(let i=0;i<4;i++){t+=16;frame(t,true);const g=await gpuIdle();if(i)best=Math.min(best,g);await wait(0);}ms=best;bar(.91+.09*k);/* 下一級像素約 2 倍，預估過重就停在這裡 */if(k<1&&best>120){cfg.dynRes=true;dynScale=k;break;}}
- softK=1;resizeTargets();guard.gpuMs=ms;bootN=-1;window.NyankoDesk?.ready();$('boot').classList.add('off');guard.set('遊戲畫面');setTimeout(()=>{if(!stopped)guard.clear();},12000);if(guard.note)notify(guard.note);lastT=performance.now();requestAnimationFrame(frame);
+ softK=1;resizeTargets();guard.gpuMs=ms;bootN=-1;window.NyankoDesk?.ready();$('boot').classList.add('off');guard.set('遊戲畫面');setTimeout(()=>{if(!stopped)guard.clear();},12000);if(guard.note)notify(guard.note);setTimeout(()=>{if(screenName==='menu'&&!$('dlg'))vkAsk();},2600);lastT=performance.now();requestAnimationFrame(frame);
  if(window.NyankoDesk?.info.bench){benchRun();return;}
  if(cfg.autoQ&&autoRec.ms===undefined)await autoTune();if(dx.force||dx.lockd)dx.askFix();
 }
