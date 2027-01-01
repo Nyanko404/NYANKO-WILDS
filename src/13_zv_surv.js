@@ -4,8 +4,10 @@ const xp={lvl:0,pt:0},orbs=[],mach=new Map(),fx={power:0,night:0,fire:0,regen:0,
 const world0={herd:[],signs:new Map(),wake:0};
 const xpNeed=l=>l<16?2*l+7:l<31?5*l-38:9*l-158;
 function addXp(n){/* 修補附魔：先用經驗補耐久 */for(const s of [inv[selected],off[0],...worn])if(s?.e?.mend&&s.d>0&&n>0){const k=Math.min(s.d,n*2);s.d-=k;if(!s.d)delete s.d;n-=Math.ceil(k/2);}xp.pt+=Math.max(0,n);while(xp.pt>=xpNeed(xp.lvl)){xp.pt-=xpNeed(xp.lvl);xp.lvl++;if(xp.lvl%5===0)sfx('goal');if(xp.lvl>=30)goal('lvl30');}hudDirty=worldDirty=true;}
-function takeLvl(n){xp.lvl=Math.max(0,xp.lvl-n);xp.pt=Math.min(xp.pt,xpNeed(xp.lvl)-1);hudDirty=worldDirty=true;}
-function dropXp(x,y,z,n){n=Math.round(n);if(!isSurv()||n<=0)return;const k=Math.min(8,Math.ceil(n/4));for(let i=0;i<k;i++){const v=Math.floor(n*(i+1)/k)-Math.floor(n*i/k);if(v>0)orbs.push({x,y,z,vx:rs()*5,vy:5+Math.random()*4,vz:rs()*5,n:v,t:0});}if(orbs.length>160)orbs.splice(0,orbs.length-160);}
+/** 創造模式附魔、合併不花等級 */
+const lvlOk=n=>!isSurv()||xp.lvl>=n;
+function takeLvl(n){if(!isSurv())return;xp.lvl=Math.max(0,xp.lvl-n);xp.pt=Math.min(xp.pt,xpNeed(xp.lvl)-1);hudDirty=worldDirty=true;}
+function dropXp(x,y,z,n,any){n=Math.round(n);if(!isSurv()&&!any||n<=0)return;const k=Math.min(8,Math.ceil(n/4));for(let i=0;i<k;i++){const v=Math.floor(n*(i+1)/k)-Math.floor(n*i/k);if(v>0)orbs.push({x,y,z,vx:rs()*5,vy:5+Math.random()*4,vz:rs()*5,n:v,t:0});}if(orbs.length>160)orbs.splice(0,orbs.length-160);}
 const _gt=[.55,1,.25];
 function stepOrbs(dt){const p=player.pos;for(let i=orbs.length-1;i>=0;i--){const o=orbs[i];o.t+=dt;const dx=p.x-o.x,dy=p.y+2.8-o.y,dz=p.z-o.z,l=Math.hypot(dx,dy,dz);if(!player.dead&&o.t>.5&&l<26){const k=dt*90/(l*.25+1);o.vx+=dx/l*k;o.vy+=dy/l*k;o.vz+=dz/l*k;const q=Math.exp(-dt*3);o.vx*=q;o.vy*=q;o.vz*=q;if(l<2.4){addXp(o.n);Sound.hit('pop',.5,{rate:1.5+Math.random()*.6,cap:3});orbs.splice(i,1);continue;}}else o.vy-=24*dt;if(o.t>240){orbs.splice(i,1);continue;}
  const nx=o.x+o.vx*dt,ny=o.y+o.vy*dt,nz=o.z+o.vz*dt;if(!solidPt(nx,o.y,o.z))o.x=nx;else o.vx*=-.3;if(!solidPt(o.x,o.y,nz))o.z=nz;else o.vz*=-.3;if(!solidPt(o.x,ny-.2,o.z))o.y=ny;else{o.vy*=-.25;o.vx*=.9;o.vz*=.9;}
@@ -18,7 +20,7 @@ const ench=(s,k)=>s?.e?.[k]??0;
 /* ───── 受傷 ───── */
 const defence=()=>worn.reduce((a,s)=>a+(s?ARMOR[s.id]?.def??0:0),0);
 const NO_ARMOR=new Set(['溺水','飢餓','墜落','中毒','窒息','虛空']);
-function shielding(){return isSurv()&&mouse.r&&!player.dead&&(inv[selected]?.id===IT.SHIELD||off[0]?.id===IT.SHIELD&&!useBusy())&&!player.fishing;}
+function shielding(){return mouse.r&&!player.dead&&(inv[selected]?.id===IT.SHIELD||off[0]?.id===IT.SHIELD&&!useBusy())&&!player.fishing;}
 /** 副手有盾牌時，手上的東西右鍵有其他用途就不舉盾 */
 function useBusy(){const s=inv[selected];return!!s&&(s.id!==IT.SHIELD&&(!!FOOD[s.id]||!!ARM[s.id]||POTION[s.id]||s.id===IT.FROD));}
 function survGuard(n,by,kx,kz){if(!isSurv())return n;if(fx.fire>0&&['岩漿','岩漿塊','燃燒'].includes(by))return 0;
@@ -91,7 +93,6 @@ function useBlock(h){const K=BLOCK,{x,y,z,id}=h,k=coordKey(x,y,z),m=metaAt(x,y,z
   case K.REPEATER:case K.REPEATER_ON:setMeta(x,y,z,m&3|((m>>2)+1&3)<<2);asfx('click');notify(`延遲 ${((m>>2)+1&3)+1} 格`);return true;case K.IDOOR:notify('鐵門要用紅石訊號開關');return true;
   case K.BED_F:case K.BED_H:useBed(x,y,z,id,m);return true;case K.EGG:{for(let i=0;i<40;i++){const a=x+rn(-6,6),b=y+rn(-3,3),c=z+rn(-6,6);if(!getWorldBlock(a,b,c)&&solidTop(a,b-1,c)){burstAt((x+.5)*B,(y+.5)*B,(z+.5)*B,P_MAGIC,20,4,1);setBlock(x,y,z,0);setBlock(a,b,c,K.EGG);break;}}return true;}
   case K.SIGN:if(mouse.fresh!==false||1){signEdit(x,y,z);return true;}}
- if(!isSurv())return false;
  switch(id){case K.FURNACE:case K.FURNACE_ON:openScreen('inventory',{k:'furnace',key:k});return true;case K.ANVIL:openScreen('inventory',{k:'anvil',key:k});return true;case K.ENCHANT:openScreen('inventory',{k:'enchant',key:k,x,y,z});return true;case K.BREWER:openScreen('inventory',{k:'brew',key:k});return true;case K.SMITH:openScreen('inventory',{k:'smith',key:k});return true;}
  return false;}
 const POTION={[IT.P_HEAL]:['heal',0],[IT.P_SPEED]:['speed',180],[IT.P_POWER]:['power',180],[IT.P_NIGHT]:['night',240],[IT.P_FIRE]:['fire',240],[IT.P_REGEN]:['regen',45],[IT.MILK]:['milk',0],[IT.WATER_B]:['water',0],[IT.AWKWARD]:['water',0]};
@@ -101,10 +102,10 @@ function drink(id){const [k,t]=POTION[id];sfx('splash');if(k==='heal'){player.hp
 /** 手上物品的右鍵用途；處理了就回傳 true */
 function useHeld(){const st=isSurv()?inv[selected]:{id:slots[selected],n:1},id=st?.id;if(!id)return false;const K=BLOCK,h=aim,t=TOOLI[id];
  if(aimMob?.kind==='mob'&&useMob(aimMob.e,id))return true;
- if(ARMOR[id]){const s=ARMOR[id].slot,o=worn[s];worn[s]=inv[selected];inv[selected]=o;uiSnd('equip');hudDirty=worldDirty=true;goal('armor');return true;}
+ if(ARMOR[id]){const s=ARMOR[id].slot,o=worn[s];worn[s]=inv[selected];inv[selected]=o;hotPull();uiSnd('equip');hudDirty=worldDirty=true;goal('armor');return true;}
  if(FOOD[id]&&!(h?.id===K.FARMLAND&&(id===IT.CARROT||id===IT.POTATO)))return false;
  if(POTION[id]){drink(id);return true;}
- if(id===IT.XPB){dropXp(...toss3(6),rn(3,11));useUp();sfx('break',null,12);return true;}
+ if(id===IT.XPB){dropXp(...toss3(6),rn(3,11),1);useUp();sfx('break',null,12);return true;}
  if(id===IT.PEARL||id===IT.EGG_I){throwShot(id===IT.PEARL?'pearl':'egg',34);useUp();return true;}
  if(id===IT.EYE){if(h?.id===K.END_FRAME){const m=metaAt(h.x,h.y,h.z);if(!(m&4)){setMeta(h.x,h.y,h.z,m|4);useUp();sfx('place',null,33);endFrameCheck(h.x,h.y,h.z);}return true;}eyeThrow();return true;}
  if(id===IT.FROD){fishUse();return true;}
@@ -164,7 +165,7 @@ function stepMach(dt){for(const [k,m] of mach){let T=dt,g=0;if(m.t==='f'){const 
 const FEED={cow:[IT.WHEAT],mooshroom:[IT.WHEAT],sheep:[IT.WHEAT],goat:[IT.WHEAT],camel:[IT.WHEAT,21],deer:[IT.WHEAT,IT.APPLE],pig:[IT.CARROT,IT.POTATO],boar:[IT.CARROT,IT.POTATO],capy:[IT.MELON_S,330],chicken:[IT.SEEDS,IT.PSEED,IT.MSEED],rabbit:[IT.CARROT,91],cat:[IT.FISH],fox:[9]},RIDE={pig:13,camel:17,boar:15,deer:24};
 {const S=SPECIES,M=[IT.LEATHER,2];S.cow.drop=[[100,2],M];S.mooshroom.drop=[[95,2],[100,1],[IT.LEATHER,1]];S.sheep.drop=[[54,1],[IT.MUTTON,2]];S.goat.drop=[[IT.MUTTON,1],[IT.LEATHER,1]];S.pig.drop=[[IT.PORK,2]];S.boar.drop=[[IT.PORK,3]];S.chicken.drop=[[IT.CHICKEN,1],[IT.FEATHER,2]];S.camel.drop=[[100,2],M];S.deer.drop=[[100,2],M];S.zombie.drop=[[IT.ROTTEN,2],[87,1]];S.husk.drop=[[IT.ROTTEN,2],[41,1]];S.stray.drop=[[IT.BONE,2],[82,1]];S.spider.drop=[[IT.STRING,2],[IT.SPIDER_EYE,1]];S.magma.drop=[[IT.MCREAM,1],[79,1]];S.frog.drop=[[IT.SLIME,1]];S.turtle.drop=[[330,1]];for(const k of ['gull','hawk','crow','parrot','crane'])S[k].drop=[[IT.FEATHER,2]];S.shark.drop=S.dolphin.drop=S.ray.drop=[[IT.FISH,2]];S.crab.drop=[[IT.FISH,1]];S.penguin.drop=[[IT.FISH,1],[IT.FEATHER,1]];S.jelly.drop=[[IT.SLIME,2]];S.rabbit.drop=[[100,1],[IT.LEATHER,1]];}
 const hearts=(m,n=5)=>burstAt(m.x,m.y+4,m.z,P_HEART,n,1.4,.6);
-function useMob(m,id){if(!isSurv()||m.dead)return false;const k=m.kind;if(!mouse.fresh)return false;
+function useMob(m,id){if(m.dead)return false;const k=m.kind;if(!mouse.fresh)return false;
  if(FEED[k]?.includes(id)){mouse.fresh=false;if(m.baby>0){m.baby=Math.max(0,m.baby-60);hearts(m,3);useUp();m.keep=1;return true;}if(m.love>0||m.bred>0){notify(m.bred>0?`${m.d.zh}還需要休息一下`:`${m.d.zh}正在找伴`);return true;}m.love=30;m.keep=1;hearts(m);sfx('eat');useUp();return true;}
  if(id===IT.SHEARS&&k==='sheep'&&!m.shorn&&!(m.baby>0)){m.shorn=120;m.keep=1;dropItem(54,m.x,m.y+3,m.z,rn(1,3));sfx('cloth');wearHeld();return true;}
  if(id===IT.BUCKET&&(k==='cow'||k==='mooshroom'||k==='goat')&&!(m.baby>0)){mouse.fresh=false;useUp(IT.MILK);sfx('splash');return true;}if(id===IT.BOWL&&k==='mooshroom'){mouse.fresh=false;useUp(IT.STEW);return true;}
@@ -174,7 +175,7 @@ function rideMob(m){if(RIDE[m.kind]&&m.sad&&!m.dead){player.ride=m;notify('按 '
 function stepHerd(dt){for(const m of mobs){if(m.dead)continue;if(m.baby>0){m.baby-=dt;m.bs=m.baby>0?.52:1;}if(m.bred>0)m.bred-=dt;if(m.shorn>0){m.shorn-=dt;}if(m.love>0){m.love-=dt;if(Math.random()<dt*1.4)hearts(m,1);let b=null,bd=40;for(const o of mobs)if(o!==m&&o.kind===m.kind&&o.love>0&&!o.dead){const d=Math.hypot(o.x-m.x,o.z-m.z);if(d<bd){bd=d;b=o;}}if(b){m.lure=b;if(bd<4.5){m.love=b.love=0;m.bred=b.bred=180;const c=addMob(m.kind,(m.x+b.x)/2,m.y+.2,(m.z+b.z)/2);c.baby=300;c.bs=.52;c.keep=1;hearts(c,8);dropXp(c.x,c.y+2,c.z,rn(1,7));goal('breed');}}else m.lure=null;}else m.lure=null;
   if(m.kind==='chicken'&&!(m.baby>0)&&(m.egg=(m.egg??120+Math.random()*240)-dt)<0){m.egg=180+Math.random()*240;if(Math.hypot(m.x-player.pos.x,m.z-player.pos.z)<120)dropItem(IT.EGG_I,m.x,m.y+1,m.z);}}}
 /** 牲畜想去哪裡：找伴或跟著拿食物的玩家 */
-function herdGoal(m,dist){if(m.lure)return[m.lure.x-m.x,m.lure.z-m.z,3.4];if(isSurv()&&dist<34&&FEED[m.kind]?.includes(inv[selected]?.id))return[player.pos.x-m.x,player.pos.z-m.z,7];return null;}
+function herdGoal(m,dist){if(m.lure)return[m.lure.x-m.x,m.lure.z-m.z,3.4];if(dist<34&&FEED[m.kind]?.includes(inv[selected]?.id))return[player.pos.x-m.x,player.pos.z-m.z,7];return null;}
 /* ───── 釣魚 ───── */
 const bob={on:0,g:null};
 function bobMesh(){if(bob.g)return;bob.g=new THREE.Group();const a=new THREE.Mesh(boxGeo([[-.22,-.2,-.22,.22,.06,.22,0xf4f0e8],[-.22,.06,-.22,.22,.28,.22,0xd02a26],[-.03,.28,-.03,.03,.55,.03,0x262524]]),blockMat),q=boxGeo([[-.5,-.5,0,.5,.5,1,0xd8d8d8]]);a.frustumCulled=false;bob.a=a;bob.l=[];for(let i=0;i<10;i++){const l=new THREE.Mesh(q,blockMat);l.frustumCulled=false;bob.l.push(l);bob.g.add(l);}bob.g.add(a);scene.add(bob.g);}
@@ -202,7 +203,7 @@ function anvilResult(a,b,nm){if(!a)return null;const r=cpy(a);r.n=a.n;let c=0;if
 function repairOf(id){const t=TOOLI[id],a=ARMOR[id];if(t)return[PLANKS,[37,3],TAGS.I,TAGS.G,TAGS.D,[IT.NINGOT]][t.mat];if(a)return[[IT.LEATHER],TAGS.G,TAGS.I,TAGS.D,[IT.NINGOT]][a.mat];return id===IT.SHIELD?PLANKS:id===IT.ELYTRA?[IT.LEATHER]:null;}
 /* ───── 每幀更新 ───── */
 let farmT=0,attT=0,fxT=0;
-function stepSurv(dt,active){stepAttach();rsStep(dt);if((farmT+=dt)>1){farmTick(1);farmT=0;stepHerdLoad();}stepMach(dt);stepHerd(dt);stepThrow(dt);stepSpawners(dt);stepDim(dt,active);stepRide(dt,active);stepSigns();if(!isSurv())return;stepOrbs(dt);stepFishing(dt);stepSleep(dt);if(player.grave&&(player.grave.t-=dt)<0)player.grave=null;
+function stepSurv(dt,active){stepAttach();rsStep(dt);if((farmT+=dt)>1){farmTick(1);farmT=0;stepHerdLoad();}stepMach(dt);stepHerd(dt);stepThrow(dt);stepSpawners(dt);stepDim(dt,active);stepRide(dt,active);stepSigns();stepOrbs(dt);stepFishing(dt);stepSleep(dt);if(player.grave&&(player.grave.t-=dt)<0)player.grave=null;
  for(const k in fx)if(fx[k]>0){fx[k]-=dt;if(fx[k]<=0){fx[k]=0;notify(FX_ZH[k]+'效果結束了');}}if((fxT+=dt)>1){fxT=0;if(fx.regen>0&&player.hp<20){player.hp=Math.min(20,player.hp+1);hudDirty=true;}if(fx.poison>0&&player.hp>1)hurtPlayer(1,0,0,'中毒');if(fx.sick>0)hunger(.35);if(!diff()){if(player.hp<20){player.hp=Math.min(20,player.hp+1);}player.food=Math.min(20,player.food+1);hudDirty=true;}}}
 /** 牲畜離開太遠時先記下來，回來再放出來 */
 function stashMob(m){if(m.keep&&!m.dead)world0.herd.push(mobRow(m));}
@@ -230,7 +231,7 @@ const okKey=k=>typeof k==='string'&&/^-?\d+,-?\d+,-?\d+$/.test(k),okPr=v=>Array.
 const okMach=L=>okPr(L).filter(([,m])=>m&&(m.t==='f'||m.t==='b')&&Array.isArray(m.s)).map(([k,m])=>{const N=v=>Number.isFinite(v)?Math.max(0,v):0,s=Array.from({length:m.t==='f'?3:5},(_,i)=>okStack(m.s[i]));return[k,m.t==='f'?{t:'f',s,burn:N(m.burn),max:Math.max(1,N(m.max)),cook:N(m.cook),xp:N(m.xp)}:{t:'b',s,fuel:N(m.fuel),prog:N(m.prog)}];});
 const okChest=c=>Array.isArray(c)?c.map(okStack):c&&typeof c==='object'?Object.fromEntries(Object.entries(c).filter(([i,n])=>names[i]&&Number.isSafeInteger(n)&&n>0)):{};
 const okMeta=L=>okPr(L).filter(([,v])=>Number.isInteger(v)&&v>=0&&v<256),okSign=L=>okPr(L).filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.slice(0,120)]);
-function survRestore(s,w){const surv=gameMode==='survival';if(s&&typeof s==='object'){if(surv){for(const [L,A] of [[inv,s.inv],[worn,s.worn],[off,s.off]])for(let i=0;i<L.length;i++)L[i]=okStack(A?.[i]);if(Array.isArray(s.held))for(const q of s.held){const t=okStack(q);if(t)addInv(t);}if(Array.isArray(s.xp)){xp.lvl=clamp(s.xp[0]|0,0,9999);xp.pt=clamp(s.xp[1]|0,0,xpNeed(xp.lvl)-1);}for(const k in fx)if(Number.isFinite(s.fx?.[k]))fx[k]=clamp(s.fx[k],0,3600);}
+function survRestore(s,w){const surv=gameMode==='survival';if(s&&typeof s==='object'){{for(const [L,A] of [[inv,s.inv],[worn,s.worn],[off,s.off]])for(let i=0;i<L.length;i++)L[i]=okStack(A?.[i]);if(Array.isArray(s.held))for(const q of s.held){const t=okStack(q);if(t)addInv(t);}if(Array.isArray(s.xp)){xp.lvl=clamp(s.xp[0]|0,0,9999);xp.pt=clamp(s.xp[1]|0,0,xpNeed(xp.lvl)-1);}for(const k in fx)if(Number.isFinite(s.fx?.[k]))fx[k]=clamp(s.fx[k],0,3600);}
   for(const [k,v] of okMeta(s.meta))blockMeta.set(k,v);for(const [k,v] of okMach(s.mach))mach.set(k,v);for(const [k,v] of okSign(s.signs))world0.signs.set(k,v);if(Array.isArray(s.herd))for(const r of s.herd.slice(0,400))if(Array.isArray(r)&&SPECIES[r[0]]&&!SPECIES[r[0]].boss&&r.slice(1).every(Number.isFinite))world0.herd.push(r);
   if(Array.isArray(s.dims))for(const [d,q] of s.dims)if([0,1,2].includes(d)&&q)DIMS.set(d,{ov:okPr(q.ov).filter(e=>okBlock(e[1])),ch:okPr(q.ch).map(([k,c])=>[k,okChest(c)]),dr:okPr(q.dr).filter(([,v])=>v&&[v.x,v.y,v.z].every(Number.isInteger)),to:okPr(q.to).filter(([,v])=>Array.isArray(v)&&v.length===2),me:okMeta(q.me),ma:okMach(q.ma),si:okSign(q.si)});
   for(let i=0;i<3;i++)if(Array.isArray(s.portals?.[i]))for(const q of s.portals[i])if(Array.isArray(q)&&q.length===3&&q.every(Number.isInteger))portalsAt[i].push(q);world0.dragon=[0,1,2].includes(s.dragon)?s.dragon:0;if(Number.isFinite(s.esd))world0.esd=s.esd;if(Array.isArray(s.bed)&&s.bed.length===3&&s.bed.every(Number.isInteger))player.bed=s.bed;const g=s.grave;if(g&&[g.x,g.y,g.z,g.t].every(Number.isFinite))player.grave=g;world0.dh=s.dh;}

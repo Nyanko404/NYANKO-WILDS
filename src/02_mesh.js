@@ -1,5 +1,6 @@
 /* ───── 圖集座標 ───── */
-const TILE_SIZE=256,ATLAS_COLS=14,ATLAS_WIDTH=TILE_SIZE*16,ATLAS_HEIGHT=TILE_SIZE*16,TILE_PADDING=TILE_SIZE/16,TILE_STRIDE=TILE_SIZE+2*TILE_PADDING;
+const TILE_SIZE=256,ATLAS_COLS=14,ATLAS_WIDTH=TILE_SIZE*16,/* 直向 17 列，可放 238 種；超過就讓建置當場失敗，不會默默畫錯 */ATLAS_HEIGHT=TILE_SIZE*20,TILE_PADDING=TILE_SIZE/16,TILE_STRIDE=TILE_SIZE+2*TILE_PADDING;
+if(LAYERS>ATLAS_COLS*Math.floor(ATLAS_HEIGHT/TILE_STRIDE))throw new Error('材質數量超過圖集容量');
 function tileOrigin(id){const index=id-1;return[(index%ATLAS_COLS)*TILE_STRIDE,ATLAS_HEIGHT-(Math.floor(index/ATLAS_COLS)+1)*TILE_STRIDE];}
 const faceDefs=[
  {d:[1,0,0],v:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]},{d:[-1,0,0],v:[[0,0,1],[0,1,1],[0,1,0],[0,0,0]]},
