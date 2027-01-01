@@ -21,7 +21,7 @@ function* hallTile(X0,Z0,C){const N=64/C+2,x0=X0-C,z0=Z0-C,U_=new Array(N*N),G=n
 function hallDrop(t){if(t.m){scene.remove(t.m);t.m.geometry.dispose();}if(t.w){transparentScene.remove(t.w);t.w.geometry.dispose();}}
 function hallStore(j,g){const k=j.x+','+j.z,o=hallT.get(k);if(o)hallDrop(o);if(!g){hallT.set(k,{m:null,w:null,C:j.C});return;}const s=32*B,[a,b]=g.userData.y,m=new THREE.Mesh(g,hallMat);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,(a+b)/2,s),Math.hypot(s,s,(b-a)/2));
  m.position.set(j.x*B,0,j.z*B);m.renderOrder=5;m.matrixAutoUpdate=false;m.updateMatrix();m.updateMatrixWorld(true);m.visible=false;m.userData.S=s*2;m.onBeforeRender=farRange;m.onAfterRender=farRangeEnd;scene.add(m);
- let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,hallWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.set(j.x*B,(U_LAKE-SEA)*B,j.z*B);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.visible=false;transparentScene.add(w);g.userData.sea=null;}
+ let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,hallWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.set(j.x*B,(U_LAKE-SEA)*B,j.z*B);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.layers.enable(LAYER_WATER);w.visible=false;transparentScene.add(w);g.userData.sea=null;}
  hallT.set(k,{m,w,C:j.C});}
 function hallPick(){const R=hallRad(),px=player.pos.x/B,pz=player.pos.z/B,s=64,W=[],near=cfg.viewDistance/B+32,D=(x,z)=>Math.hypot(Math.max(x-px,0,px-x-s),Math.max(z-pz,0,pz-z-s));
  for(const t of hallDraw)farShow(t,false);hallDraw.length=0;

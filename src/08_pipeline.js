@@ -203,6 +203,15 @@ function gpuEnd(){sec(null);if(gpuT.f?.length)gpuT.q.push(gpuT.f);gpuT.f=null;}
 function Pu(p,o){for(const k in o){const v=p.uniforms[k];if(v.value&&v.value.isVector2)v.value.set(o[k][0],o[k][1]);else v.value=o[k];}return p;}
 const depthSrc={t:null,f:null,b:null};
 /** 把不透明場景的深度複製到半透明目標（目前已綁定 rt.hdr） */
+/** 半透明物件。有玻璃時先畫水，再畫後排玻璃，各存回背景一次；前面的玻璃才看得到後面的水與玻璃 */
+const WATERS=()=>[waterMat,farWater,hallWater];
+function drawTrans(){if(!glassN){renderer.render(transparentScene,camera);return;}
+ const m=camera.layers.mask,snap=()=>{drawQuad(Pu(copyPass,{uCur:rt.hdr.texture}),rt.scene);renderer.setRenderTarget(rt.hdr);};
+ camera.layers.set(LAYER_WATER);renderer.render(transparentScene,camera);snap();
+ if(uGlass.uGlOn.value){uGlass.uPeel.value=1;camera.layers.set(LAYER_GLASS);renderer.render(transparentScene,camera);uGlass.uPeel.value=0;snap();}
+ camera.layers.mask=m;const W=WATERS();for(const w of W)w.visible=false;try{renderer.render(transparentScene,camera);}finally{for(const w of W)w.visible=true;}}
+/** 手上的玻璃最後畫，背景取整個畫好的場景 */
+function drawHandGlass(){if(hand.mesh?.material!==glassHand||!handScene.visible||post.zoom>=.5)return;const m=camera.layers.mask;drawQuad(Pu(copyPass,{uCur:rt.hdr.texture}),rt.scene);renderer.setRenderTarget(rt.hdr);camera.layers.set(LAYER_GLASS);gl.depthRange(0,.3);renderer.render(handScene,camera);gl.depthRange(0,1);camera.layers.mask=m;}
 function copyDepth(){const d=renderer.properties.get(depthSrc.t).__webglTexture;if(!d)return;const s=depthSrc;s.f??=gl.createFramebuffer();const F=gl.READ_FRAMEBUFFER,o=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);gl.bindFramebuffer(F,s.f);if(s.b!==d){s.b=d;gl.framebufferTexture2D(F,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,d,0);}
  gl.blitFramebuffer(0,0,view.RW,view.RH,0,0,view.RW,view.RH,gl.DEPTH_BUFFER_BIT,gl.NEAREST);gl.bindFramebuffer(F,o);}
 function renderFrame(now,dt){
@@ -244,7 +253,7 @@ function renderFrame(now,dt){
  const cl=cfg.clouds==='volumetric'&&!U.uSub.value;if(cl)drawQuad(Pu(cloudPass,{uHist:rt.cloud[h1].texture,uHistOn:on}),rt.cloud[h]);
  drawQuad(Pu(compPass,{uLit:litTex,uAux:lit.texture[1],uRef:rt.refH[h].texture,uRefOn:1,uCld:rt.cloud[h].texture,uCldOn:cl?1:0,uVolOn:vol?1:0}),rt.scene);
  /* 半透明：水、玻璃、粒子、外框 */sec('水與粒子');
- uOpaque.uScene.value=rt.scene.texture;glassRefStep();drawQuad(Pu(copyPass,{uCur:rt.scene.texture}),rt.hdr);renderFluid();renderer.setRenderTarget(rt.hdr);copyDepth();renderer.render(transparentScene,camera);
+ uOpaque.uScene.value=rt.scene.texture;glassRefStep();drawQuad(Pu(copyPass,{uCur:rt.scene.texture}),rt.hdr);renderFluid();renderer.setRenderTarget(rt.hdr);copyDepth();drawTrans();drawHandGlass();
  camera.projectionMatrix.copy(saved);sdsmStep();
  sec('超解析與後製');let cur=rt.hdr.texture;
  if(tmp&&(!dx.on||shotRequest&&dxShotN>0)){drawQuad(Pu(taaPass,{uCur:cur,uHist:rt.taa[h1].texture,uOn:ton,uStill:pt?still:0,uSrc:[RW,RH],uDst:[PW,PH],uPZN:rt.zn[h1].texture,uZok:on,uGRes:[view.GW,view.GH]}),rt.taa[h]);cur=rt.taa[h].texture;}

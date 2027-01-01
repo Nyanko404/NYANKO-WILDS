@@ -40,6 +40,13 @@ R 裝填　G 檢視武器　L 手電筒（滾輪調整聚光）　T 第一／第
 E 背包與製作　F 互動／開關門　M 地圖　J 日誌　Q 丟出（生存）　Z 望遠　F2 拍照  
 C4：左鍵投擲、右鍵引爆。所有按鍵可在 設定 → 操作 修改。
 
+## 1.5.3 更新
+
+- 修正 Froxel 體積霧在樹幹、岩壁與洞穴裡出現灰色斑塊，以及洞口旁殘留藍色光暈。
+- 隔著玻璃看得到水與後排玻璃；貼著玻璃的水是靜止的，手上的玻璃改為透明。
+- 雨絲改細、改淡，貼近鏡頭的雨滴不再擋住視野。
+- Linux 版啟動時檢查記憶體映射上限，避免準備畫面時閃退。
+
 ## 1.5.1 更新
 
 - 修正光線步進、極線取樣、Froxel 三種體積霧閃爍。
@@ -199,7 +206,7 @@ Windows 版：備妥 Electron 45、`resedit`、`@electron/fuses` 與 @fontsource
 | `src/14`～`15` | 介面、自動畫質、預載、光追助手連線、主迴圈 |
 | `rt-helper/` | 光追核心助手（Rust） |
 | `dx-helper/` | DLSS 顯示程式（C++，Direct3D 12 與 NVIDIA Streamline，需自備 SDK） |
-| `app/desktop/`、`app/linux/` | Windows 外殼、Linux 啟動腳本 |
+| `app/desktop/`、`app/linux/`、`app/android/` | Windows 外殼、Linux 啟動腳本、安卓 App |
 | `docs/` | 技術說明與圖片 |
 
 ## 第三方內容

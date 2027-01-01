@@ -133,9 +133,9 @@ const WATER_FS=COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+`
 `+FOG_LIB+FROX_LIB+BRDF+DEPTH_CUT+`
 uniform sampler2D uScene,uRefl;uniform mat4 uReflM;uniform float uReflY,uReflOn,uRtrOn;varying vec3 vW,vRel,vN;varying float vWt,vFlat;
 void main(){
- depthCut();vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3 V=-vRel/dist;bool top=vN.y>.5;
+ depthCut();vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3 V=-vRel/dist;bool top=vN.y>.5,still=!top&&vWt<-.5;
  vec2 sl;vec3 n;vec4 rp=vec4(0);if(top){sl=waveSlope(vW.xz,uTime)*mix(1.,.35,smoothstep(40.,260.,dist));if(uWet>.05){vec2 g=vW.xz*1.6;for(int i=0;i<2;i++){vec2 c=floor(g),f=fract(g)-.5;float h=hash12(c+float(i)*17.),t=fract(uTime*1.3+h);float r=length(f);sl+=f/max(r,.02)*sin((r-t*.5)*42.)*smoothstep(.06,0.,abs(r-t*.5))*(1.-t)*.5*uWet;g=g*1.31+3.7;}}rp=ripAt(vec3(vW.x,vFlat,vW.z));sl+=rp.xy*1.15;n=normalize(vec3(-sl.x,1.,-sl.y));}
- else{vec2 p=abs(vN.x)>.5?vW.zy:vW.xy;float a=vnoise(p*vec2(2.2,.6)+vec2(0,uTime*4.)),b=vnoise(p*vec2(4.,1.1)+vec2(3.,uTime*5.));sl=vec2(a-.5,b-.5)*.5;n=normalize(vN+vec3(sl.x,0,sl.y));}
+ else{vec2 p=abs(vN.x)>.5?vW.zy:vW.xy;float a=vnoise(p*vec2(2.2,.6)+vec2(0,uTime*4.)),b=vnoise(p*vec2(4.,1.1)+vec2(3.,uTime*5.));sl=vec2(a-.5,b-.5)*(still?0.:.5);n=normalize(vN+vec3(sl.x,0,sl.y));}
  bool under=dot(vN,V)<0.;if(under)n=-n;
  float nv=max(dot(n,V),.001);
  /* 折射 */
@@ -175,14 +175,14 @@ void main(){
  vec3 c=mix(refr,rf,F);
  if(!under){vec3 sp=specBRDF(n,V,uSunDir,vec3(.02),.055)*uSunE*sat(dot(n,uSunDir))*sh;c+=min(sp,vec3(28.));}
  /* 泡沫 */
- float foam=0.;if(top&&!under){float e=sat(1.-thick/2.6);float w=fbm2(vW.xz*1.3+vec2(uTime*.25,-uTime*.2));foam=smoothstep(.55,.95,e*.8+w*.55+sin(thick*3.2-uTime*1.7)*.09)*e;foam+=smoothstep(.70,.86,fbm2(vW.xz*.22+uTime*.04)+waveH(vW.xz,uTime)*.6)*.26*uGust*smoothstep(.34,.72,fbm2(vW.xz*1.9+vec2(-uTime*.12,uTime*.1)));foam+=smoothstep(.12,.9,rp.z*(.55+.9*fbm2(vW.xz*2.1-uTime*.1)));}else if(!top)foam=smoothstep(.5,.9,vnoise((abs(vN.x)>.5?vW.zy:vW.xy)*vec2(3.,.7)+vec2(0,uTime*4.5)))*.55;
+ float foam=0.;if(top&&!under){float e=sat(1.-thick/2.6);float w=fbm2(vW.xz*1.3+vec2(uTime*.25,-uTime*.2));foam=smoothstep(.55,.95,e*.8+w*.55+sin(thick*3.2-uTime*1.7)*.09)*e;foam+=smoothstep(.70,.86,fbm2(vW.xz*.22+uTime*.04)+waveH(vW.xz,uTime)*.6)*.26*uGust*smoothstep(.34,.72,fbm2(vW.xz*1.9+vec2(-uTime*.12,uTime*.1)));foam+=smoothstep(.12,.9,rp.z*(.55+.9*fbm2(vW.xz*2.1-uTime*.1)));}else if(!top&&!still)foam=smoothstep(.5,.9,vnoise((abs(vN.x)>.5?vW.zy:vW.xy)*vec2(3.,.7)+vec2(0,uTime*4.5)))*.55;
  c=mix(c,vec3(.85)*(ir.rgb+uSunE*sh*.75),sat(foam)*.8);
  c=applyFog(c,uv,vRel);if(deep&&uCave>.5){c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));if(uHallR>0.)c=mix(c,uUnder*.12,smoothstep(uHallR*.6,uHallR*.95,length(vRel.xz)));}gl_FragColor=vec4(c,1.);
 }`;
 const waterMat=mat({side:THREE.DoubleSide,uniforms:uOpaque,vs:`
 attribute float waveWeight,waterDepth;varying vec3 vW,vRel,vN;varying float vWt,vFlat;uniform vec3 uEye;uniform float uTime;uniform vec2 uWF;
 float waveH(vec2 p,float t){return sin(dot(p,vec2(.21,.11))-t*1.15)*.16+sin(dot(p,vec2(-.13,.33))-t*1.5)*.1+sin(dot(p,vec2(.47,-.29))+t*1.9)*.055;}
-void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vFlat=w.y;/* 靠近遠景交界時波浪漸平，兩邊才接得起來 */w.y+=waveH(w.xz,uTime)*waveWeight*(1.-smoothstep(uWF.x,uWF.y,length(w.xz-uEye.xz)));vW=w;vRel=w-uEye;vN=normal;vWt=waveWeight;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`,
+void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vFlat=w.y;/* 靠近遠景交界時波浪漸平，兩邊才接得起來 */w.y+=waveH(w.xz,uTime)*max(waveWeight,0.)*(1.-smoothstep(uWF.x,uWF.y,length(w.xz-uEye.xz)));vW=w;vRel=w-uEye;vN=normal;vWt=waveWeight;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`,
  fs:WATER_FS},{WATER_RT:0,WATER_SSR:0});
 /* 玻璃花紋：以世界座標計算，相鄰的玻璃會接成完整的圖案 */
 const GLASS_LIB=`struct GP{vec3 tr,op,ref,n;float fr,F0,haze,bend;};
@@ -203,12 +203,24 @@ GP glassPat(int st,vec3 col,vec3 w,vec3 N,vec3 V){GP g;g.tr=vec3(.86,.96,.95);g.
 `;
 const GLASS_VS=`
 attribute vec4 tint,blockTransitions;varying vec2 vUv2;flat varying vec4 vG;varying vec3 vW,vRel,vN;uniform vec3 uEye;void main(){vec3 w=(modelMatrix*vec4(position,1.)).xyz;vUv2=uv;vG=vec4(pow(tint.rgb,vec3(2.2)),blockTransitions.z);vW=w;vRel=w-uEye;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*(w-cameraPosition),1.);}`;
-const uGlass={uGlR:u(null),uGlS:u(V2(1,1)),uGlOn:u(0)};
-const glassMat=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,...uGlass},vs:GLASS_VS,
- fs:COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+FOG_LIB+FROX_LIB+BRDF+DEPTH_CUT+`
-uniform sampler2D uScene,uGlR;uniform vec2 uGlS;uniform float uGlOn;varying vec2 vUv2;flat varying vec4 vG;${ATL_FN}varying vec3 vW,vRel,vN;
+const uGlass={uPeel:u(0),uGlR:u(null),uGlS:u(V2(1,1)),uGlOn:u(0)};
+const GLASS_FS=COMMON+SHADOW_LIB+CLOUD_LIB+SKY_SAMPLE+TRACE_LIB+FOG_LIB+FROX_LIB+BRDF+DEPTH_CUT+`
+uniform sampler2D uScene,uGlR;uniform vec2 uGlS;uniform float uGlOn,uPeel;varying vec2 vUv2;flat varying vec4 vG;${ATL_FN}varying vec3 vW,vRel,vN;
+#if HAND==1
+varying vec3 vO,vON;
+#endif
 `+GLASS_LIB+`
-void main(){depthCut();vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3 V=-vRel/dist,N=normalize(vN);if(dot(N,V)<0.)N=-N;int st=int(vG.a+.5);GP g=glassPat(st,vG.rgb,vW,N,V);vec4 t=texture(uAtlasC,atl(vUv2));t.rgb*=t.rgb;if(st<3){g.fr=smoothstep(.55,.95,t.a);g.op=t.rgb*(st==1?mix(vec3(1),vG.rgb,.6):vec3(1));}
+void main(){
+#if HAND==0
+ depthCut();
+#endif
+ vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3 V=-vRel/dist,N=normalize(vN);if(uPeel>.5){/* 先畫後面那一層：略過最近的玻璃與背面 */float k=texelFetch(uGlR,ivec2(clamp(uv*uGlS,vec2(0),uGlS-1.)),0).a,z=linZ(gl_FragCoord.z);if(k<.01||z<k+.12+z*.04||dot(N,V)<0.)discard;}if(dot(N,V)<0.)N=-N;int st=int(vG.a+.5);
+#if HAND==1
+ /* 手上的玻璃：花紋跟著方塊走，不用世界座標 */GP g=glassPat(st,vG.rgb,vO*12.82,vON,V);g.n=normalize(N+g.n-normalize(vON));
+#else
+ GP g=glassPat(st,vG.rgb,vW,N,V);
+#endif
+ vec4 t=texture(uAtlasC,atl(vUv2));t.rgb*=t.rgb;if(st<3){g.fr=smoothstep(.55,.95,t.a);g.op=t.rgb*(st==1?mix(vec3(1),vG.rgb,.6):vec3(1));}
  vec3 n=g.n,vn=mat3(uView)*N,dn=mat3(uView)*(n-N);vec2 q=clamp(uv+(vnoise(vW.xy*3.+vW.z*3.)-.5)*.0012+vn.xy*.006+dn.xy*g.bend*sat(16./dist+.15),.001,.999);vec3 bg;
  if(g.haze>0.){/* 毛玻璃：把後方景物散開 */bg=vec3(0);float a=ign(gl_FragCoord.xy,3)*6.2831853,R=.030*sat(20./dist+.1);for(int i=0;i<10;i++){float k=float(i),r=sqrt((k+.5)/10.)*R;vec2 o=vec2(cos(a+k*2.39996),sin(a+k*2.39996)*uRes.x/uRes.y)*r;bg+=min(textureLod(uScene,clamp(q+o,.001,.999),0.).rgb,vec3(8.));}bg*=.1;}
 #if GLASS_RT==1
@@ -225,5 +237,8 @@ void main(){depthCut();vec2 uv=gl_FragCoord.xy/uRes;float dist=length(vRel);vec3
  if(uGlOn>.5){vec2 h=uv*uGlS-.5,b=floor(h),f=h-b;float z=linZ(gl_FragCoord.z),W=0.;vec3 s=vec3(0);for(int i=0;i<4;i++){vec2 o=vec2(i&1,i>>1);vec4 k=texelFetch(uGlR,ivec2(clamp(b+o,vec2(0),uGlS-1.)),0);vec2 m=mix(1.-f,f,o);float w=(m.x*m.y+.002)*step(abs(k.a-z),.06+z*.03)*step(.01,k.a);s+=k.rgb*w;W+=w;}if(W>.001)rf=s/W;}
  rf*=g.ref;float sh=shadowHard(vW+N*.2),fr=g.fr;vec3 c=mix(bg,rf,F)+min(specBRDF(n,V,uSunDir,vec3(.04),.05)*uSunE*sat(dot(n,uSunDir))*sh,vec3(20.));if(g.haze>0.)c+=vec3(.05)*(ir.rgb+uSunE*sh*.25);
  c=mix(c,g.op*(ir.rgb+uSunE*sh*sat(dot(N,uSunDir))),fr*(st<3?.92:1.));
- gl_FragColor=vec4(mix(c,applyFog(c,uv,vRel),fr*.9+F*(1.-fr)),1.);}`},{GLASS_RT:0});
+ gl_FragColor=vec4(mix(c,applyFog(c,uv,vRel),fr*.9+F*(1.-fr)),1.);}`;
+const glassMat=mat({side:THREE.DoubleSide,uniforms:{...uOpaque,...uGlass},vs:GLASS_VS,fs:GLASS_FS},{GLASS_RT:0,HAND:0});
+/* 拿在手上的玻璃：背面不畫，深度由手部的深度範圍決定 */
+const glassHand=mat({uniforms:{...uOpaque,...uGlass,uGlOn:u(0),uPeel:u(0)},vs:GLASS_VS.replace('varying vec3 vW','varying vec3 vO,vON,vW').replace('vW=w;','vW=w;vO=position;vON=normal;'),fs:GLASS_FS},{GLASS_RT:0,HAND:1});
 /* 玻璃貼著水面時稍微往前，兩個面才不會重疊閃爍 */Object.assign(glassMat,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4});
