@@ -35,6 +35,9 @@ Linux 版不含 DLSS 顯示模式、DLSS 補幀與 Reflex。這些功能要在�
 - 移除：刪除遊戲資料夾與 ~/.local/share/nyanko-wilds。
 
 七、常見狀況
+- 準備畫面時閃退：系統的記憶體映射上限太低（預設 65530）。啟動腳本會檢查並提醒，執行下列指令即可：
+  sudo sysctl -w vm.max_map_count=1048576
+  重開機後仍保留：echo vm.max_map_count=1048576 | sudo tee /etc/sysctl.d/99-nyanko-wilds.conf
 - 雙顯示卡（NVIDIA）用錯顯示卡：__NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only ./NYANKO_WILDS.sh
 - 遊戲以 --in-process-gpu 執行：Wine 9 的 Vulkan 不能畫到別的程序的視窗，否則會退回很慢的顯示方式。
   較新的 Wine 若已支援，可以加 --separate-gpu 比較看看；顯示卡出錯時比較不會整個關閉。

@@ -62,6 +62,14 @@ if command -v vulkaninfo >/dev/null;then
   else say '提醒：vulkaninfo 沒有找到可用的顯示卡。遊戲需要 Vulkan 1.3，請檢查驅動程式。';fi
 else say '提醒：沒有安裝 vulkaninfo（套件 vulkan-tools），略過 Vulkan 檢查。遊戲需要支援 Vulkan 1.3 的驅動程式。';fi
 
+# 記憶體映射上限：系統預設只有 65530，繪圖驅動準備著色器時可能用完而閃退
+maps=$(cat /proc/sys/vm/max_map_count 2>/dev/null);case "$maps" in ''|*[!0-9]*) maps=1048576;; esac
+maps_fix='sudo sysctl -w vm.max_map_count=1048576
+重開機後仍保留：
+echo vm.max_map_count=1048576 | sudo tee /etc/sysctl.d/99-nyanko-wilds.conf'
+[ "$maps" -ge 262144 ]||say "提醒：系統的記憶體映射上限偏低（$maps），遊戲可能在準備畫面時閃退。建議先執行：
+$maps_fix"
+
 # 獨立的 Wine 資料夾，不動到使用者原本的 ~/.wine
 base=${XDG_DATA_HOME:-$HOME/.local/share}/nyanko-wilds
 prefix=${NYANKO_PREFIX:-$base/prefix};case "$prefix" in /*) ;; *) prefix=$PWD/$prefix;;esac
@@ -97,5 +105,7 @@ say "啟動遊戲，紀錄在 $base/log"
 # Wine 的 Vulkan 不能畫到別的程序的視窗：繪圖放在獨立程序時，會退回逐幀搬回處理器的慢速顯示，所以預設放在同一個程序
 "$wine" "$exe" --no-sandbox --ignore-gpu-blocklist ${gpu_flag:+"$gpu_flag"} ${args[@]+"${args[@]}"} >"$log" 2>&1
 rc=$?
+if [ "$maps" -lt 262144 ]&&grep -aq 'Assertion failed.*vk' "$log";then die "繪圖驅動用完記憶體映射而閃退（上限 $maps）。請執行下列指令後再開遊戲：
+$maps_fix";fi
 [ "$rc" = 0 ]||[ $((SECONDS-t)) -gt 20 ]||die "遊戲很快就結束（代碼 $rc）。紀錄：$log"
 exit "$rc"

@@ -106,7 +106,7 @@ const farShow=(t,v)=>{t.m.visible=v;if(t.w)t.w.visible=v;};
 function farDrop(t){scene.remove(t.m);t.m.geometry.dispose();if(t.w){transparentScene.remove(t.w);t.w.geometry.dispose();}}
 function farStore(j,g){const k=j.l+','+j.x+','+j.z,o=farT.get(k);if(o)farDrop(o);const m=new THREE.Mesh(g,farMat),s=farSize(j.l)*B/2,[a,b]=g.userData.y;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,(a+b)/2,s),Math.hypot(s,s,(b-a)/2));
  m.position.set(j.x*B,0,j.z*B);m.renderOrder=5;m.matrixAutoUpdate=false;m.updateMatrix();m.updateMatrixWorld(true);m.visible=false;m.userData.S=s*2;m.onBeforeRender=farRange;m.onAfterRender=farRangeEnd;scene.add(m);
- let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,farWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.copy(m.position);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.visible=false;transparentScene.add(w);g.userData.sea=null;}farT.set(k,{m,w,use:farUse,l:j.l});farDirty.delete(k);farSel=1;}
+ let w=null;const e=g.userData.sea;if(e){w=new THREE.Mesh(e,farWater);e.boundingSphere=new THREE.Sphere(new THREE.Vector3(s,SEA*B,s),s*1.5);w.position.copy(m.position);w.matrixAutoUpdate=false;w.updateMatrix();w.updateMatrixWorld(true);w.renderOrder=1;w.layers.enable(LAYER_WATER);w.visible=false;transparentScene.add(w);g.userData.sea=null;}farT.set(k,{m,w,use:farUse,l:j.l});farDirty.delete(k);farSel=1;}
 /** 玩家改了方塊：那一塊遠景等離開後重算 */
 const farEdit=(x,z)=>{const X=Math.floor(x/64)*64,Z=Math.floor(z/64)*64,k='0,'+X+','+Z;if(farT.has(k))farDirty.add(k);};
 function farReset(){hallReset();farJob=null;farAt=null;farWant=[];farDraw.length=0;farDirty.clear();for(const t of farT.values())farDrop(t);farT.clear();}

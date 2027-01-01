@@ -274,9 +274,12 @@ vec3 waterIn(vec3 p,vec3 rd,out float dn){float dep=uSubY-p.y;if(dep<0.){dn=1e-5
 vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p)*mix(.30,1.,smoothstep(12.,150.,distance(p,uEye)));/* 近處保持清澈 */float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=0.,ae=0.;
 #if VOL_RT==1
  /* 光追體積光：近處每個霧點直接往太陽射一條光線，邊緣比陰影圖準確；遠處仍用陰影圖 */
- if(distance(p,uEye)<150.)s=occluded(p/BS,uSunDir,70.,44)?0.:1.;else
+ /* 先看陰影圖再用光線修邊；光線從實心方塊裡出發會略過自己，牆和樹幹內部要當成照不到，否則會從表面透出灰斑 */
+ s=shadowHard(p);if(s>0.&&distance(p,uEye)<150.){vec4 v=voxAt(ivec3(floor(p/BS)));if(v.a*255.<.5&&!(v.b>1.5/255.&&v.b<2.5/255.)||occluded(p/BS,uSunDir,70.,64))s=0.;}
+#else
+ s=shadowHard(p);
 #endif
- s=shadowHard(p);s*=cloudShadow(p);
+ s*=cloudShadow(p);
  if(s>.01&&uTyn>.01){/* 旁邊是影子的地方光束最明顯；整片空曠處少加，畫面才不會泛白 */vec3 a=normalize(cross(uSunDir,vec3(.31,.0,.95))),b=cross(uSunDir,a)*5.;a*=5.;/* 兩個方向每幀都算再平均；輪流取樣時兩邊結果差很多，整片霧會跟著閃 */vec2 o=1.-.5*vec2(shadowHard(p+a)+shadowHard(p-a),shadowHard(p+b)+shadowHard(p-b)),eg=smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o));vec3 q=p*.045+vec3(uTime*.02,uTime*.008,0);
   ae=uTyn*(.00006+.0066*.5*(eg.x+eg.y))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
  vec3 L=uSunE*s*(dn*(mix(f,bk,.42)*4.2+.055)+ae*(min(mix(f,bk,.40)*3.4,2.2)+.30));if(s>.01)L*=sunGlass(p);
@@ -288,14 +291,19 @@ vec3 volLocal(vec3 p,vec3 rd){vec3 L=vec3(0);if(uTyn<.01)return L;for(int i=0;i<
 `;
 const froxPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+`uniform sampler2D uHist,gDep;uniform float uOn;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;
 vec4 hs(vec2 uv,float z){float a=clamp(floor(z),0.,63.),b=min(a+1.,63.),f=sat(z-a);uv=clamp(uv,.5/FD.xy,1.-.5/FD.xy);return mix(textureLod(uHist,(vec2(mod(a,8.),floor(a/8.))+uv)/8.,0.),textureLod(uHist,(vec2(mod(b,8.),floor(b/8.))+uv)/8.,0.),f);}
-void main(){vec2 g=gl_FragCoord.xy;vec2 tl=floor(g/FD.xy);float k=tl.y*8.+tl.x;vec2 uv=fract(g/FD.xy);/* 開手電筒時幾乎不累積，抖動要跟著縮小，否則光束會閃 */float jk=1.-.85*uSpotM.x,j=.5+(ign(floor(g-tl*FD.xy),3)-.5)*jk;vec2 ju=vec2(ign(floor(g-tl*FD.xy)+13.,5),ign(floor(g-tl*FD.xy)+37.,9))-.5;ju*=jk;float zc=(k+.5)/64.;vec3 rc=normalize(relPos(uv,.9))*zc*zc*FZ;vec4 q=uPVP*vec4(rc+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;bool hv=uOn>.5&&q.w>0.&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)));vec4 hc=hv?hs(t,sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.-.5):vec4(0);/* 奇偶層輪流計算 */if(hv&&uSpotM.x<.5&&((int(k)+uFrame)&1)==1){gl_FragColor=hc;return;}
- /* 整格都被地形擋住：看不到，沿用上一次的值 */if(hv&&k>2.){float m=0.,fz=(k-2.)/64.;fz*=fz*FZ;for(int i=0;i<5;i++){float e=texelFetch(gDep,clamp(ivec2((uv+(i<4?vec2(float(i&1),float(i>>1))*1.6-.8:vec2(0))/FD.xy)*uRes),ivec2(0),ivec2(uRes)-1),0).r;m=max(m,e>=1.?1e5:linZ(e));}vec3 q0=relPos(uv,.9);if(fz>m*length(q0)/linZ(.9)*1.06+1.5){gl_FragColor=hc;return;}}
- float z=(k+j)/64.;float d=z*z*FZ;vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);if(hv)c=mix(hc,c,.10+.75*uSpotM.x);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep},{VOL_RT:0});
+void main(){vec2 g=gl_FragCoord.xy;vec2 tl=floor(g/FD.xy);float k=tl.y*8.+tl.x;vec2 uv=fract(g/FD.xy);/* 開手電筒時幾乎不累積，抖動要跟著縮小，否則光束會閃 */float jk=1.-.85*uSpotM.x,j=.5+(ign(floor(g-tl*FD.xy),3)-.5)*jk;vec2 ju=vec2(ign(floor(g-tl*FD.xy)+13.,5),ign(floor(g-tl*FD.xy)+37.,9))-.5;ju*=jk;float zc=(k+.5)/64.;vec3 rc=normalize(relPos(uv,.9))*zc*zc*FZ;vec4 q=uPVP*vec4(rc+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;bool hv=uOn>.5&&q.w>0.&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)));vec4 hc=hv?hs(t,sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.-.5):vec4(0);
+ /* 透明度為負＝那格當時在牆後沒有算過，不能當歷史；混到一部分時改取最近的一格 */if(hv&&hc.a<0.){float hz=clamp(floor(sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.),0.,63.);hc=texelFetch(uHist,ivec2(clamp(floor(t*FD.xy),vec2(0),FD.xy-1.)+vec2(mod(hz,8.),floor(hz/8.))*FD.xy),0);if(hc.a<0.)hv=false;}
+ /* 奇偶層輪流計算 */if(hv&&uSpotM.x<.5&&((int(k)+uFrame)&1)==1){gl_FragColor=hc;return;}
+ /* 這一格方向上最遠的表面；牆後的空氣看不到，不能把那邊的亮光混進牆前 */float wd=1e5;{float m=0.;for(int i=0;i<5;i++){float e=texelFetch(gDep,clamp(ivec2((uv+(i<4?vec2(float(i&1),float(i>>1))*1.6-.8:vec2(0))/FD.xy)*uRes),ivec2(0),ivec2(uRes)-1),0).r;m=max(m,e>=1.?1e5:linZ(e));}vec3 q0=relPos(uv,.9);wd=m*length(q0)/linZ(.9);if(k>5.){float fz=(k-5.)/64.;fz*=fz*FZ;if(fz>wd*1.06+1.5){gl_FragColor=vec4(0,0,0,-1);return;}}}
+ float z=(k+j)/64.;float d=min(z*z*FZ,max(wd*.985-.05,.05));vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);
+ /* 從亮處走進地底時，上一幀留下的天光要立刻丟掉：整格都照不到太陽和燈光，歷史就不該比現在亮很多 */
+ if(hv&&luma(hc.rgb)>luma(c.rgb)*2.5){bool lit=false;for(int i=0;i<4&&!lit;i++){float e=(k+((i&1)==0?.05:.95))/64.;vec3 o=uEye+normalize(relPos(uv+vec2(i<2?-.5:.5,(i&1)==(i>>1)?-.5:.5)/FD.xy,.9))*min(e*e*FZ,max(wd*.985-.05,.05));lit=luma(uSunE)>1e-4&&shadowHard(o)>.5;if(lit||uTyn<.01||(i!=0&&i!=3))continue;/* 燈要真的照得到這一格才算，隔著岩層的不算 */vec3 d;float l;if(uSpot.w>0.){vec3 q=spotI(o,d,l);lit=q.r>.0005&&!occluded(o/BS,d,max(0.,l/BS-.2),SPOT_N);}for(int n=0;n<min(uLCount,16)&&!lit;n++){d=uLPos[n].xyz-o;l=length(d);if(l<uLPos[n].w)lit=!occluded(o/BS,d/l,max(0.,l/BS-.8),64);}}if(!lit)hc.rgb=min(hc.rgb,c.rgb*2.5);}
+ if(hv)c=mix(hc,c,.10+.75*uSpotM.x);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep},{VOL_RT:0});
 const froxInt=pass(COMMON+`uniform sampler2D uCur,uGrp;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;void main(){vec2 g=gl_FragCoord.xy,tl=floor(g/FD.xy);int k=int(tl.y*8.+tl.x);vec2 l=g-tl*FD.xy;vec3 S=vec3(0);float T=1.;
 #if STAGE==1
  for(int g8=0;g8<(k>>3);g8++){vec4 c=texelFetch(uGrp,ivec2(l+vec2(7,g8)*FD.xy),0);S+=T*c.rgb;T*=c.a;}vec4 c=texelFetch(uGrp,ivec2(g),0);gl_FragColor=vec4(S+T*c.rgb,T*c.a);return;
 #endif
- for(int i=(k>>3)*8;i<=k;i++){vec4 c=texelFetch(uCur,ivec2(l+vec2(i&7,i>>3)*FD.xy),0);float a=float(i)/64.,b=float(i+1)/64.;float ds=(b*b-a*a)*FZ;float e=exp(-c.a*ds);S+=T*c.rgb*(1.-e)/max(c.a,1e-6);T*=e;}gl_FragColor=vec4(S,T);}`,{uCur:u(null)},{STAGE:0}),froxInt2=pass(froxInt.fragmentShader.replace('varying vec2 vq;\n',''),{uGrp:u(rt.froxG.texture)},{STAGE:1});
+ for(int i=(k>>3)*8;i<=k;i++){vec4 c=texelFetch(uCur,ivec2(l+vec2(i&7,i>>3)*FD.xy),0);if(c.a<0.)c=vec4(0);float a=float(i)/64.,b=float(i+1)/64.;float ds=(b*b-a*a)*FZ;float e=exp(-c.a*ds);S+=T*c.rgb*(1.-e)/max(c.a,1e-6);T*=e;}gl_FragColor=vec4(S,T);}`,{uCur:u(null)},{STAGE:0}),froxInt2=pass(froxInt.fragmentShader.replace('varying vec2 vq;\n',''),{uGrp:u(rt.froxG.texture)},{STAGE:1});
 const MARCH=`vec4 march(vec3 rd,float len,float jit){float n=float(VOL_STEPS);vec3 S=vec3(0);float T=1.,pt=0.;for(int i=0;i<VOL_STEPS;i++){float a=(float(i)+1.)/n;float nt=len*a*sqrt(a),ds=nt-pt,t=pt+ds*jit;pt=nt;vec3 p=uEye+rd*t;float dn;vec3 L=volIn(p,rd,dn);if(i%2==0)L+=volLocal(p,rd)*2.*dn;float e=exp(-dn*ds);S+=T*L*(1.-e)/max(dn,1e-6);T*=e;}return vec4(S,T);}`;
 const volPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep,uEpi;uniform vec2 uEpC;
 void main(){float d=textureLod(gDep,vq,0.).r;vec3 rel=relPos(vq,min(d,.99995));float len=min(length(rel),420.);vec3 rd=normalize(rel);
@@ -323,7 +331,7 @@ vec3 skyFull(vec3 rd){vec3 c=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),
 `;
 const compPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+FOG_LIB+FROX_LIB+BRDF+skyExtras+`uniform highp sampler3D uIrr;uniform float uIrrOn;
 /* 大氣透視的天光只存在於照得到天空的空氣：沿視線取幾點的間接光和天空比較，密閉坑道裡就不會混入藍綠色的天空 */
-float airSky(vec3 rel,float dist){if(uIrrOn<.5)return 1.;float ref=max(luma(sampleSky(vec3(0,1,0),6.)),1e-4),a=0.,w=0.;for(int i=0;i<4;i++){vec3 q=(uEye+rel*min(1.-1.2/max(dist,1.3),1.)*(float(i)+.5)/3.5)/BS-.5,b=floor(q),f=q-b;if(b.y<${MIN_Y}.||b.y>=${MIN_Y+VH-1}.||length(q.xz-uEye.xz/BS)>118.){a+=1.;w+=1.;continue;}vec4 s=vec4(0);for(int k=0;k<8;k++){ivec3 o=ivec3(k&1,(k>>1)&1,k>>2);vec3 m=mix(1.-f,f,vec3(o));ivec3 c=ivec3(b)+o;vec4 v=texelFetch(uIrr,ivec3(c.x&255,c.z&255,c.y-(${MIN_Y})),0);s+=vec4(v.rgb,1.)*(m.x*m.y*m.z)*step(.5,v.a);}if(s.w<.02)continue;a+=smoothstep(.015,.16,luma(s.rgb)/s.w/ref);w+=1.;}return w>0.?a/w:0.;}
+float airSky(vec3 rel,float dist){if(uIrrOn<.5)return 1.;float ref=max(luma(sampleSky(vec3(0,1,0),6.)),1e-4),a=0.,w=0.;for(int i=0;i<4;i++){vec3 q=(uEye+rel*min(1.-1.2/max(dist,1.3),1.)*(float(i)+.5)/3.5)/BS-.5,b=floor(q),f=q-b;if(b.y<${MIN_Y}.||b.y>=${MIN_Y+VH-1}.||length(q.xz-uEye.xz/BS)>118.){a+=1.;w+=1.;continue;}vec4 s=vec4(0);for(int k=0;k<8;k++){ivec3 o=ivec3(k&1,(k>>1)&1,k>>2);vec3 m=mix(1.-f,f,vec3(o));ivec3 c=ivec3(b)+o;vec4 v=texelFetch(uIrr,ivec3(c.x&255,c.z&255,c.y-(${MIN_Y})),0);s+=vec4(v.rgb,1.)*(m.x*m.y*m.z)*step(.5,v.a);}if(s.w<.02)continue;float r=sat(luma(s.rgb)/s.w/ref*2.);a+=r*r;/* 洞口附近只漏進一點天光，霧也只能有那麼多 */w+=1.;}return w>0.?a/w:0.;}
 uniform sampler2D uLit,uAux,uRef,uCld,uVol;uniform float uRefOn,uVolOn,uCldOn,uCld2;
 /* 平面雲：直接以畫面解析度計算，邊緣有碎絮，朝太陽的一側亮、背側暗 */
 vec4 flatCloud(vec3 rd,vec3 sky){float H=CL0+34.-uEye.y;if(rd.y<.025||H<4.)return vec4(0,0,0,1);vec3 p=uEye+rd*(H/rd.y);float cv=cloudCover(p.xz);if(cv<.01)return vec4(0,0,0,1);vec3 w=vec3(uTime*.004*uWind.x,0.,uTime*.004*uWind.y),q=p*vec3(.0062,.0085,.0062)+w;

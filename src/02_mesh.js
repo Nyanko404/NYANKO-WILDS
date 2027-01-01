@@ -127,13 +127,13 @@ function buildWaterMesh(chunk,cx,cz){
      P.push((x-x0+u)*B,(y+h)*B,(z-z0+v)*B);N.push(0,1,0);D.push(depth);W.push((xb&&zb&&!(w&&e&&n&&so))||(i===0&&!w)||(i===seg&&!e)||(j===0&&!so)||(j===seg&&!n)?0:h);}
     for(let j=0;j<seg;j++)for(let i=0;i<seg;i++){const a=s+j*5+i;I.push(a,a+1,a+6,a,a+6,a+5);}
     if(g.get(x,y,z)===BLOCK.WATER&&corners[0][0]>.89&&corners[1][1]>.89){const height=(y+.9)*B;let sf=surfaces.get(height);if(!sf){sf={count:0,minX:x,maxX:x,minZ:z,maxZ:z};surfaces.set(height,sf);}sf.count++;sf.minX=Math.min(sf.minX,x);sf.maxX=Math.max(sf.maxX,x);sf.minZ=Math.min(sf.minZ,z);sf.maxZ=Math.max(sf.maxZ,z);}
-   }else{for(const [a,b,c] of face.v){P.push((x+a-x0)*B,(y+(b?corners[c][a]:0))*B,(z+c-z0)*B);N.push(dx,dy,dz);D.push(depth);W.push(0);}I.push(s,s+1,s+2,s,s+2,s+3);}
+   }else{for(const [a,b,c] of face.v){P.push((x+a-x0)*B,(y+(b?corners[c][a]:0))*B,(z+c-z0)*B);N.push(dx,dy,dz);D.push(depth);W.push(nb?-1:0);/* -1：貼著玻璃等方塊，水是靜止的，不畫瀑布水花 */}I.push(s,s+1,s+2,s,s+2,s+3);}
   }}
  chunk.waterSurfaces=surfaces;
  if(chunk.water){transparentScene.remove(chunk.water);chunk.water.geometry.dispose();chunk.water=null;}
  if(!I.length)return;
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(P,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));geo.setAttribute('waveWeight',new THREE.Float32BufferAttribute(W,1));geo.setAttribute('waterDepth',new THREE.Float32BufferAttribute(D,1));geo.setIndex(I);geo.computeBoundingSphere();geo.boundingSphere.radius+=.6;
- chunk.water=new THREE.Mesh(geo,waterMat);chunk.water.position.set(cx*CHUNK,0,cz*CHUNK);chunk.water.renderOrder=2;transparentScene.add(chunk.water);
+ chunk.water=new THREE.Mesh(geo,waterMat);chunk.water.position.set(cx*CHUNK,0,cz*CHUNK);chunk.water.renderOrder=2;chunk.water.layers.enable(LAYER_WATER);transparentScene.add(chunk.water);
 }
 
 /* ───── 區塊網格 ───── */
@@ -142,7 +142,7 @@ const grassBlade=(()=>{ /* 一叢 5 片彎曲草葉；position.x/z 為根部偏�
   for(let k=0;k<4;k++){const t=k/3,w=.07*(1-t*t*.85),h=H*t,l=lean*t*t;if(k<3){p.push(bx-dz*w+dx*l,h,bz+dx*w+dz*l,bx+dz*w+dx*l,h,bz-dx*w+dz*l);uv.push(0,t,1,t);n.push(dx,.6,dz,dx,.6,dz);}else{p.push(bx+dx*l,h,bz+dz*l);uv.push(.5,1);n.push(dx,.6,dz);}}
   idx.push(s,s+1,s+3,s,s+3,s+2,s+2,s+3,s+5,s+2,s+5,s+4,s+4,s+5,s+6);}
  return{p:new THREE.Float32BufferAttribute(p,3),uv:new THREE.Float32BufferAttribute(uv,2),n:new THREE.Float32BufferAttribute(n,3),i:new THREE.Uint16BufferAttribute(idx,1),/* 手機用：同樣的草葉，每片 5 個三角形減為 3 個 */l:new THREE.Uint16BufferAttribute([0,1,2,3,4].flatMap(b=>{const s=b*7;return[s,s+1,s+3,s,s+3,s+2,s+2,s+3,s+6];}),1)};})();
-const LAYER_SHADOW=1,LAYER_CUT=2,LAYER_PRE=3,LAYER_GLASS=4;let shFar=false;
+const LAYER_SHADOW=1,LAYER_CUT=2,LAYER_PRE=3,LAYER_GLASS=4,LAYER_WATER=5;let shFar=false;
 /** 有鏤空面的模型：陰影分兩批畫，各自只取自己的索引範圍 */
 /** 地表與深層分開畫，看不到的那一半直接跳過：0＝全部、1＝只畫地表、2＝只畫深層。
     人在地面時遠處洞穴一定被地面擋住；人在地底時遠處地表同樣看不到，只有陰影仍需要它來擋太陽 */
