@@ -26,7 +26,7 @@ function resizeTargets(){
  for(const r of [rt.sun,rt.sss,rt.scene,rt.hdr,...litMRT])sz(r,RW,RH);
  for(const r of [rt.giRaw,...rt.giH,...rt.giS,...rt.zn])sz(r,view.GW,view.GH);
  for(const r of [rt.refRaw,...rt.refH])sz(r,view.FW,view.FH);
- for(const r of [rt.vol,rt.volB,...rt.cloud])sz(r,RW/2,RH/2);
+ for(const r of [rt.vol,rt.volB,...rt.volH,...rt.cloud])sz(r,RW/2,RH/2);
  for(const r of [...rt.taa,...rt.post,...rt.ldr,rt.smaaE,rt.smaaW])sz(r,PW,PH);
  rt.bloom.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));rt.bloomU.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));sz(rt.god,PW/4,PH/4);sz(rt.flare,PW/4,PH/4);sz(rt.up,W,H);sz(rt.refl,cfg.planar?W*cfg.reflRes:1,cfg.planar?H*cfg.reflRes:1);
  camera.aspect=dx.on?W/H:innerWidth/innerHeight;camera.updateProjectionMatrix();resetHistory();taaKeep=keep;/* 輸出尺寸沒變就保留超解析的歷史畫面，切換倍率不會閃 */
@@ -240,7 +240,7 @@ function renderFrame(now,dt){
  compPass.uniforms.uFarOn.value=farOn()?1:0;U.uHallR.value=hallRim();compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
- const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}
+ const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);drawQuad(Pu(volTemp,{uCur:rt.vol.texture,uHist:rt.volH[h1].texture,uOn:ton}),rt.volH[h]);compPass.uniforms.uVol.value=rt.volH[h].texture;}
  const cl=cfg.clouds==='volumetric'&&!U.uSub.value;if(cl)drawQuad(Pu(cloudPass,{uHist:rt.cloud[h1].texture,uHistOn:on}),rt.cloud[h]);
  drawQuad(Pu(compPass,{uLit:litTex,uAux:lit.texture[1],uRef:rt.refH[h].texture,uRefOn:1,uCld:rt.cloud[h].texture,uCldOn:cl?1:0,uVolOn:vol?1:0}),rt.scene);
  /* 半透明：水、玻璃、粒子、外框 */sec('水與粒子');

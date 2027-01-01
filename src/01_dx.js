@@ -24,6 +24,7 @@ const dx=(()=>{const D=window.NyankoDesk,i=D?.info.dx;if(!i)return{on:false,lock
  o.rate=f=>{f=clamp(Math.round(o.x.r||f),20,240);if(f!==o.rt){o.rt=f;D.dx('rate',f);}return f;};
  /* 滑鼠鎖定由顯示程式負責，這裡提供相同的介面給遊戲使用 */
  const chg=()=>document.dispatchEvent(new Event('pointerlockchange')),free=()=>{if(!o.lock)return;o.lock=false;D.dx('lock',0);chg();};
+ /* 輸入法只在文字欄位輸入時開啟，中文鍵盤下也能直接操作角色 */const txt=e=>!!e?.matches?.('textarea,input:not([type]),input[type=text],input[type=search]');document.addEventListener('focusin',e=>D.dx('ime',txt(e.target)?1:0));document.addEventListener('focusout',e=>{if(txt(e.target)&&!txt(e.relatedTarget))D.dx('ime',0);});
  Object.defineProperty(document,'pointerLockElement',{get:()=>o.lock?o.cv:null});document.exitPointerLock=free;HTMLCanvasElement.prototype.requestPointerLock=()=>{if(!o.lock){o.lock=true;D.dx('lock',1);queueMicrotask(chg);}return Promise.resolve();};
  /** 同時在路上的張數。畫面從算完到顯示程式回報要經過合成、複製與跨程式傳遞，固定要一二十毫秒；只准兩張在路上時，幀率就被鎖在「2÷來回時間」，顯示卡反而閒著。
      做法和網路的 TCP Vegas 相同：來回時間沒變長代表沒有排隊，可以多送；變長代表顯示卡已經滿載，就收回，不拿延遲換幀率 */

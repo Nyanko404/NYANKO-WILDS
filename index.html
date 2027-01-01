@@ -170,6 +170,7 @@ const dx=(()=>{const D=window.NyankoDesk,i=D?.info.dx;if(!i)return{on:false,lock
  o.rate=f=>{f=clamp(Math.round(o.x.r||f),20,240);if(f!==o.rt){o.rt=f;D.dx('rate',f);}return f;};
  /* 滑鼠鎖定由顯示程式負責，這裡提供相同的介面給遊戲使用 */
  const chg=()=>document.dispatchEvent(new Event('pointerlockchange')),free=()=>{if(!o.lock)return;o.lock=false;D.dx('lock',0);chg();};
+ /* 輸入法只在文字欄位輸入時開啟，中文鍵盤下也能直接操作角色 */const txt=e=>!!e?.matches?.('textarea,input:not([type]),input[type=text],input[type=search]');document.addEventListener('focusin',e=>D.dx('ime',txt(e.target)?1:0));document.addEventListener('focusout',e=>{if(txt(e.target)&&!txt(e.relatedTarget))D.dx('ime',0);});
  Object.defineProperty(document,'pointerLockElement',{get:()=>o.lock?o.cv:null});document.exitPointerLock=free;HTMLCanvasElement.prototype.requestPointerLock=()=>{if(!o.lock){o.lock=true;D.dx('lock',1);queueMicrotask(chg);}return Promise.resolve();};
  /** 同時在路上的張數。畫面從算完到顯示程式回報要經過合成、複製與跨程式傳遞，固定要一二十毫秒；只准兩張在路上時，幀率就被鎖在「2÷來回時間」，顯示卡反而閒著。
      做法和網路的 TCP Vegas 相同：來回時間沒變長代表沒有排隊，可以多送；變長代表顯示卡已經滿載，就收回，不拿延遲換幀率 */
@@ -2950,7 +2951,7 @@ const setDef=(m,k,v)=>{if(m.defines[k]!==v){m.defines[k]=v;m.needsUpdate=true;}}
 let gbuf=null,gbufKey='';
 const G={gEmi:u(null),gNrm:u(null),gAlb:u(null),gMat:u(null),gDep:u(null)};
 const rt={shadow:null,sun:mkRT({type:THREE.UnsignedByteType}),giRaw:mkRT(),giH:[F32(),F32()],giS:[F32(),F32()],zn:[mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF}),mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF})],
- lit:[mkRT(),mkRT()],sss:mkRT(),refRaw:mkRT(),refH:[mkRT(),mkRT()],vol:mkRT(),volB:mkRT(),cloud:[mkRT(),mkRT()],scene:mkRT(),hdr:mkRT({depthBuffer:true}),up:mkRT({type:THREE.UnsignedByteType}),taa:[mkRT(),mkRT()],post:[mkRT(),mkRT()],ldr:[mkRT({type:THREE.UnsignedByteType}),mkRT({type:THREE.UnsignedByteType})],smaaE:mkRT({type:THREE.UnsignedByteType}),smaaW:mkRT({type:THREE.UnsignedByteType}),
+ lit:[mkRT(),mkRT()],sss:mkRT(),refRaw:mkRT(),refH:[mkRT(),mkRT()],vol:mkRT(),volB:mkRT(),volH:[mkRT(),mkRT()],cloud:[mkRT(),mkRT()],scene:mkRT(),hdr:mkRT({depthBuffer:true}),up:mkRT({type:THREE.UnsignedByteType}),taa:[mkRT(),mkRT()],post:[mkRT(),mkRT()],ldr:[mkRT({type:THREE.UnsignedByteType}),mkRT({type:THREE.UnsignedByteType})],smaaE:mkRT({type:THREE.UnsignedByteType}),smaaW:mkRT({type:THREE.UnsignedByteType}),
  bloom:Array.from({length:7},()=>mkRT()),bloomU:Array.from({length:7},()=>mkRT()),god:mkRT(),lum:[mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF}),mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF})],
  sky:new THREE.WebGLRenderTarget(256,128,{type:HF,depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,wrapS:THREE.RepeatWrapping}),frox:[mkRT(),mkRT()],froxI:mkRT(),epi:mkRT(),irrS:mkRT({minFilter:NF,magFilter:NF}),vxS:mkRT({minFilter:NF,magFilter:NF}),red:mkRT({type:THREE.FloatType,minFilter:NF,magFilter:NF}),
  glass:mkRT({depthBuffer:true}),refl:new THREE.WebGLRenderTarget(1,1,{type:HF})};
@@ -3212,7 +3213,7 @@ uniform float uTyn,uVolSh;
 /* 水中的光：陽光折射後往下照，水面起伏把它聚成一道道光束；越深越藍、越遠越暗 */
 vec3 waterIn(vec3 p,vec3 rd,out float dn){float dep=uSubY-p.y;if(dep<0.){dn=1e-5;return vec3(0);}dn=.0105;vec3 L=normalize(vec3(uSunDir.x*.75,max(uSunDir.y,.25)+.35,uSunDir.z*.75));vec2 q=p.xz+L.xz/L.y*dep;
  float k=caustics(q*.30+3.)*.75+caustics(q*.62)*.45,far=length(p-uEye),mu=dot(rd,L);float sh=shadowHard(p)*cloudShadow(p);float sf=exp(-dep*.020);
- vec3 L0=uSunE*sh*exp(-WATER_ABS*dep/L.y)*(.15+uTyn*3.0*k*sf)*(hgPhase(mu,.55)*2.6+.17);vec4 ir=(p.y/BS<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(p/BS))):vec4(0);vec3 amb=(ir.a>.5?ir.rgb:sampleSky(vec3(0,1,0),6.)*exp(-WATER_ABS*dep*1.4))*vec3(.30,.85,1.)*.62;
+ vec3 L0=uSunE*sh*exp(-WATER_ABS*dep/L.y)*(.15+uTyn*3.0*k*sf)*(hgPhase(mu,.55)*2.6+.17);vec4 ir=(p.y/BS<${MAX_Y}.&&uIrrOn>.5)?irrSmooth(p/BS):vec4(0);vec3 amb=(ir.a>.5?ir.rgb:sampleSky(vec3(0,1,0),6.)*exp(-WATER_ABS*dep*1.4))*vec3(.30,.85,1.)*.62;
  return (L0*vec3(.42,.92,1.)+amb)*exp(-WATER_ABS*far)*dn;}
 vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fogDensity(p)*mix(.30,1.,smoothstep(12.,150.,distance(p,uEye)));/* 近處保持清澈 */float mu=dot(rd,uSunDir),f=hgPhase(mu,.76),bk=hgPhase(mu,-.12);float s=0.,ae=0.;
 #if VOL_RT==1
@@ -3220,10 +3221,10 @@ vec3 volIn(vec3 p,vec3 rd,out float dn){if(uSub>.5)return waterIn(p,rd,dn);dn=fo
  if(distance(p,uEye)<150.)s=occluded(p/BS,uSunDir,70.,44)?0.:1.;else
 #endif
  s=shadowHard(p);s*=cloudShadow(p);
- if(s>.01&&uTyn>.01){/* 旁邊是影子的地方光束最明顯；整片空曠處少加，畫面才不會泛白 */vec3 a=normalize(cross(uSunDir,vec3(.31,.0,.95))),e=(((uFrame>>1)&1)==0?a:cross(uSunDir,a))*5.;/* 兩個方向輪流取樣，由時間累積合併 */float o=1.-.5*(shadowHard(p+e)+shadowHard(p-e));vec3 q=p*.045+vec3(uTime*.02,uTime*.008,0);
-  ae=uTyn*(.00006+.0066*smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o)))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
+ if(s>.01&&uTyn>.01){/* 旁邊是影子的地方光束最明顯；整片空曠處少加，畫面才不會泛白 */vec3 a=normalize(cross(uSunDir,vec3(.31,.0,.95))),b=cross(uSunDir,a)*5.;a*=5.;/* 兩個方向每幀都算再平均；輪流取樣時兩邊結果差很多，整片霧會跟著閃 */vec2 o=1.-.5*vec2(shadowHard(p+a)+shadowHard(p-a),shadowHard(p+b)+shadowHard(p-b)),eg=smoothstep(.12,.70,o)*(1.-.55*smoothstep(.72,1.,o));vec3 q=p*.045+vec3(uTime*.02,uTime*.008,0);
+  ae=uTyn*(.00006+.0066*.5*(eg.x+eg.y))*(.65+.7*nz3(q).r)*exp(-max(p.y-60.,0.)*.012)*(1.+uMist*.6+uWet*.5);}
  vec3 L=uSunE*s*(dn*(mix(f,bk,.42)*4.2+.055)+ae*(min(mix(f,bk,.40)*3.4,2.2)+.30));if(s>.01)L*=sunGlass(p);
- vec3 q=p/BS;vec4 ir=(q.y<${MAX_Y}.&&uIrrOn>.5)?irrAt(ivec3(floor(q))):vec4(0);vec3 amb=ir.a>.5?ir.rgb:sampleSky(vec3(rd.x,.35,rd.z),5.)*step(0.,q.y-1.);L+=(amb*.50+uFlash)*dn;return L*mix(vec3(1),vec3(1.25,.82,.46),uDust);}
+ /* 八格平滑內插並略過實心格；實心方塊裡沒有光，不能拿天空光頂替，否則密閉的坑道會透出藍綠色塊 */vec3 q=p/BS;bool in3=q.y<${MAX_Y}.&&uIrrOn>.5;vec4 ir=in3?irrSmooth(q):vec4(0);vec3 amb=ir.a>.5?ir.rgb:in3&&voxAt(ivec3(floor(q))).b>0.?vec3(0):sampleSky(vec3(rd.x,.35,rd.z),5.)*step(0.,q.y-1.);L+=(amb*.50+uFlash)*dn;return L*mix(vec3(1),vec3(1.25,.82,.46),uDust);}
 
 /* 丁達爾效應：每盞燈的光在霧滴間前向散射，被方塊擋住的方向形成暗影光束 */
 vec3 volLocal(vec3 p,vec3 rd){vec3 L=vec3(0);if(uTyn<.01)return L;for(int i=0;i<min(uLCount,16);i++){vec3 d=uLPos[i].xyz-p;float R=uLPos[i].w,l2=dot(d,d);if(l2>R*R)continue;float l=sqrt(l2);d/=l;vec3 e=uLCol[i].rgb*pow(sat(1.-l2/(R*R)),2.)/(l2+3.)*(mix(hgPhase(dot(rd,d),.72),hgPhase(dot(rd,d),-.15),.45)*5.)*.30;if(e.r+e.g+e.b<.004)continue;if(occluded(p/BS,d,max(0.,l/BS-.8),uVolSh>.5?28:14))continue;L+=e;}
@@ -3231,9 +3232,9 @@ vec3 volLocal(vec3 p,vec3 rd){vec3 L=vec3(0);if(uTyn<.01)return L;for(int i=0;i<
 `;
 const froxPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+`uniform sampler2D uHist,gDep;uniform float uOn;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;
 vec4 hs(vec2 uv,float z){float a=clamp(floor(z),0.,63.),b=min(a+1.,63.),f=sat(z-a);uv=clamp(uv,.5/FD.xy,1.-.5/FD.xy);return mix(textureLod(uHist,(vec2(mod(a,8.),floor(a/8.))+uv)/8.,0.),textureLod(uHist,(vec2(mod(b,8.),floor(b/8.))+uv)/8.,0.),f);}
-void main(){vec2 g=gl_FragCoord.xy;vec2 tl=floor(g/FD.xy);float k=tl.y*8.+tl.x;vec2 uv=fract(g/FD.xy);float j=ign(floor(g-tl*FD.xy),3);vec2 ju=vec2(ign(floor(g-tl*FD.xy)+13.,5),ign(floor(g-tl*FD.xy)+37.,9))-.5;float zc=(k+.5)/64.;vec3 rc=normalize(relPos(uv,.9))*zc*zc*FZ;vec4 q=uPVP*vec4(rc+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;bool hv=uOn>.5&&q.w>0.&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)));vec4 hc=hv?hs(t,sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.-.5):vec4(0);/* 奇偶層輪流計算 */if(hv&&uSpotM.x<.5&&((int(k)+uFrame)&1)==1){gl_FragColor=hc;return;}
+void main(){vec2 g=gl_FragCoord.xy;vec2 tl=floor(g/FD.xy);float k=tl.y*8.+tl.x;vec2 uv=fract(g/FD.xy);/* 開手電筒時幾乎不累積，抖動要跟著縮小，否則光束會閃 */float jk=1.-.85*uSpotM.x,j=.5+(ign(floor(g-tl*FD.xy),3)-.5)*jk;vec2 ju=vec2(ign(floor(g-tl*FD.xy)+13.,5),ign(floor(g-tl*FD.xy)+37.,9))-.5;ju*=jk;float zc=(k+.5)/64.;vec3 rc=normalize(relPos(uv,.9))*zc*zc*FZ;vec4 q=uPVP*vec4(rc+uEye-uPrevEye,1.);vec2 t=q.xy/q.w*.5+.5;bool hv=uOn>.5&&q.w>0.&&all(greaterThan(t,vec2(0)))&&all(lessThan(t,vec2(1)));vec4 hc=hv?hs(t,sqrt(sat(length(rc+uEye-uPrevEye)/FZ))*64.-.5):vec4(0);/* 奇偶層輪流計算 */if(hv&&uSpotM.x<.5&&((int(k)+uFrame)&1)==1){gl_FragColor=hc;return;}
  /* 整格都被地形擋住：看不到，沿用上一次的值 */if(hv&&k>2.){float m=0.,fz=(k-2.)/64.;fz*=fz*FZ;for(int i=0;i<5;i++){float e=texelFetch(gDep,clamp(ivec2((uv+(i<4?vec2(float(i&1),float(i>>1))*1.6-.8:vec2(0))/FD.xy)*uRes),ivec2(0),ivec2(uRes)-1),0).r;m=max(m,e>=1.?1e5:linZ(e));}vec3 q0=relPos(uv,.9);if(fz>m*length(q0)/linZ(.9)*1.06+1.5){gl_FragColor=hc;return;}}
- float z=(k+j)/64.;float d=z*z*FZ;vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);if(hv)c=mix(hc,c,.18+.67*uSpotM.x);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep},{VOL_RT:0});
+ float z=(k+j)/64.;float d=z*z*FZ;vec3 rd=normalize(relPos(uv+ju/FD.xy,.9));vec3 p=uEye+rd*d;float dn;vec3 L=volIn(p,rd,dn);L+=volLocal(p,rd)*dn;vec4 c=vec4(L,dn);if(hv)c=mix(hc,c,.10+.75*uSpotM.x);gl_FragColor=c;}`,{uHist:u(null),uOn:u(0),gDep:G.gDep},{VOL_RT:0});
 const froxInt=pass(COMMON+`uniform sampler2D uCur,uGrp;const vec3 FD=vec3(160.,90.,64.);const float FZ=420.;void main(){vec2 g=gl_FragCoord.xy,tl=floor(g/FD.xy);int k=int(tl.y*8.+tl.x);vec2 l=g-tl*FD.xy;vec3 S=vec3(0);float T=1.;
 #if STAGE==1
  for(int g8=0;g8<(k>>3);g8++){vec4 c=texelFetch(uGrp,ivec2(l+vec2(7,g8)*FD.xy),0);S+=T*c.rgb;T*=c.a;}vec4 c=texelFetch(uGrp,ivec2(g),0);gl_FragColor=vec4(S+T*c.rgb,T*c.a);return;
@@ -3250,6 +3251,10 @@ void main(){float d=textureLod(gDep,vq,0.).r;vec3 rel=relPos(vq,min(d,.99995));f
 const epiPass=pass(COMMON+SKY_SAMPLE+CLOUD_LIB+SHADOW_LIB+FOG_LIB+TRACE_LIB+RAY_LIB+CAUSTIC+VOL_COMMON+MARCH+`uniform sampler2D gDep;uniform vec2 uEpC;void main(){float a=(vq.x-.5)*6.2831853,r=vq.y*vq.y*3.;vec2 uv=uEpC+vec2(cos(a),sin(a))*r/vec2(uRes.x/uRes.y,1.);if(any(lessThan(uv,vec2(-.02)))||any(greaterThan(uv,vec2(1.02)))){gl_FragColor=vec4(0,0,0,-1e4);return;}float d=textureLod(gDep,sat(uv),0.).r;vec3 rel=relPos(uv,min(d,.99995));float len=min(length(rel),420.);vec4 m=march(normalize(rel),len,.5);gl_FragColor=vec4(m.rgb,len);}`,{gDep:G.gDep,uEpC:volPass.uniforms.uEpC},{VOL_STEPS:32,VOL_RT:0});
 const volBlur=pass(COMMON+`uniform sampler2D uCur,gDep;uniform vec2 uD;void main(){vec4 s=vec4(0);float w=0.;float z=linZ(textureLod(gDep,vq,0.).r);for(int i=-3;i<=3;i++){vec2 q=vq+uD*float(i);float k=exp(-float(i*i)*.16)*exp(-abs(linZ(textureLod(gDep,q,0.).r)-z)/(z*.06+.4));s+=textureLod(uCur,q,0.)*k;w+=k;}gl_FragColor=s/w;}`,{uCur:u(null),gDep:G.gDep,uD:u(V2())});
 
+/* 步進與極線體積光的時間累積：依深度重新投影上一幀，再限制在鄰近範圍內，避免殘影 */
+const volTemp=pass(COMMON+`uniform sampler2D uCur,uHist,gDep;uniform float uOn;uniform vec2 uSpotM;void main(){vec4 c=textureLod(uCur,vq,0.);vec3 rel=relPos(vq,min(textureLod(gDep,vq,0.).r,.99995));float l=length(rel);rel*=min(1.,420./l);vec4 k=uPVP*vec4(rel+uEye-uPrevEye,1.);vec2 t=k.xy/k.w*.5+.5;gl_FragColor=c;if(uOn<.5||k.w<=0.||any(lessThan(t,vec2(0)))||any(greaterThan(t,vec2(1))))return;
+ vec2 px=2./vec2(textureSize(uCur,0));vec4 a=c,b=c;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec4 v=textureLod(uCur,vq+vec2(x,y)*px,0.);a=min(a,v);b=max(b,v);}vec4 e=(b-a)*.5+vec4(a.rgb*.25+.002,.02);vec4 h=clamp(textureLod(uHist,t,0.),a-e,b+e);gl_FragColor=mix(h,c,mix(.10,.5,uSpotM.x));}`,{uCur:u(null),uHist:u(null),uOn:u(0),gDep:G.gDep});
+
 /* ───── 不透明合成：鏡面 IBL、天空、雲、星月、霧 ───── */
 const skyExtras=`
 vec3 skyFull(vec3 rd){vec3 c=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),0.);float mu=dot(rd,uTrueSun);float up=smoothstep(-.03,.01,rd.y);
@@ -3260,7 +3265,10 @@ vec3 skyFull(vec3 rd){vec3 c=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),
  if(uRainbow>.01&&rd.y>-.02&&uTrueSun.y>0.){float a=degrees(acos(clamp(dot(rd,-uTrueSun),-1.,1.)));float x=(a-40.2)/2.4,y=(53.6-a)/3.2;vec3 b=vec3(0);if(x>-.2&&x<1.2)b=exp(-pow((vec3(.82,.5,.2)-x)/.20,vec3(2.)));if(y>-.2&&y<1.2)b+=exp(-pow((vec3(.82,.5,.2)-y)/.22,vec3(2.)))*.32;c+=(b*vec3(1.,.85,1.05)*.55+smoothstep(41.,30.,a)*.05)*uRainbow*uSunE*.33*smoothstep(-.02,.06,rd.y);}
  return c;}
 `;
-const compPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+FOG_LIB+FROX_LIB+BRDF+skyExtras+`uniform sampler2D uLit,uAux,uRef,uCld,uVol;uniform float uRefOn,uVolOn,uCldOn,uCld2;
+const compPass=pass(COMMON+GBUF+SKY_SAMPLE+CLOUD_LIB+FOG_LIB+FROX_LIB+BRDF+skyExtras+`uniform highp sampler3D uIrr;uniform float uIrrOn;
+/* 大氣透視的天光只存在於照得到天空的空氣：沿視線取幾點的間接光和天空比較，密閉坑道裡就不會混入藍綠色的天空 */
+float airSky(vec3 rel,float dist){if(uIrrOn<.5)return 1.;float ref=max(luma(sampleSky(vec3(0,1,0),6.)),1e-4),a=0.,w=0.;for(int i=0;i<4;i++){vec3 q=(uEye+rel*min(1.-1.2/max(dist,1.3),1.)*(float(i)+.5)/3.5)/BS-.5,b=floor(q),f=q-b;if(b.y<${MIN_Y}.||b.y>=${MIN_Y+VH-1}.||length(q.xz-uEye.xz/BS)>118.){a+=1.;w+=1.;continue;}vec4 s=vec4(0);for(int k=0;k<8;k++){ivec3 o=ivec3(k&1,(k>>1)&1,k>>2);vec3 m=mix(1.-f,f,vec3(o));ivec3 c=ivec3(b)+o;vec4 v=texelFetch(uIrr,ivec3(c.x&255,c.z&255,c.y-(${MIN_Y})),0);s+=vec4(v.rgb,1.)*(m.x*m.y*m.z)*step(.5,v.a);}if(s.w<.02)continue;a+=smoothstep(.015,.16,luma(s.rgb)/s.w/ref);w+=1.;}return w>0.?a/w:0.;}
+uniform sampler2D uLit,uAux,uRef,uCld,uVol;uniform float uRefOn,uVolOn,uCldOn,uCld2;
 /* 平面雲：直接以畫面解析度計算，邊緣有碎絮，朝太陽的一側亮、背側暗 */
 vec4 flatCloud(vec3 rd,vec3 sky){float H=CL0+34.-uEye.y;if(rd.y<.025||H<4.)return vec4(0,0,0,1);vec3 p=uEye+rd*(H/rd.y);float cv=cloudCover(p.xz);if(cv<.01)return vec4(0,0,0,1);vec3 w=vec3(uTime*.004*uWind.x,0.,uTime*.004*uWind.y),q=p*vec3(.0062,.0085,.0062)+w;
  float b=nz3(q).r,e=nz3(q*3.9+vec3(0,uTime*.012,0)).g,d=sat((b*.75+.42)*1.35-(1.-cv));d=sat(d*1.7-(1.-e)*.50*(1.-d));if(d<=0.)return vec4(0,0,0,1);
@@ -3275,10 +3283,10 @@ void main(){ivec2 p=ivec2(gl_FragCoord.xy);Surf s=surfAt(p,vq);vec4 lit=texelFet
  if(uSub>.5){vec3 rel=geo?s.rel:rd*400.;c=applyFog(geo?c:vec3(0),vq,rel);if(!geo){gl_FragColor=vec4(c,1.);return;}gl_FragColor=vec4(c,1.);return;}
  if(geo&&uFogMode>.5){
   /* 大氣透視：遠景逐漸融入該方向的天空散射色 */
-  float ap=1.-exp(-dist*.00027*(1.+uWet*1.6));vec3 hz=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),1.)*(1.-uCave);ap*=1.-uCave;
+  float ap=1.-exp(-dist*.00027*(1.+uWet*1.6));vec3 hz=sampleSky(normalize(vec3(rd.x,max(rd.y,.02),rd.z)),1.)*(1.-uCave);ap*=1.-uCave;if(ap>1e-5)ap*=airSky(s.rel,dist);
   if(uFroxOn>.5){vec4 f=froxSample(vq,dist);c=c*f.a+f.rgb;c=mix(c,hz,ap);}
   else if(uVolOn>.5){vec4 f=textureLod(uVol,vq,0.);c=c*f.a+f.rgb;c=mix(c,hz,ap);}
-  else{float tau=uFogMode<1.5?fogK()*dist*.0012:fogTau(uEye,rd,dist);c=mix(hz,c,exp(-tau));}
+  else{float tau=uFogMode<1.5?fogK()*dist*.0012:fogTau(uEye,rd,dist);if(tau>1e-5)tau*=airSky(s.rel,dist);c=mix(hz,c,exp(-tau));}
   if(uCave>.5)c=mix(c,uUnder*.12,1.-exp(-max(dist-24.,0.)*.0022));
   /* 視距邊緣淡出 */
   vec4 ff=uFroxOn>.5?froxSample(vq,420.):uVolOn>.5?textureLod(uVol,vq,0.):vec4(0,0,0,1);
@@ -3462,7 +3470,7 @@ function resizeTargets(){
  for(const r of [rt.sun,rt.sss,rt.scene,rt.hdr,...litMRT])sz(r,RW,RH);
  for(const r of [rt.giRaw,...rt.giH,...rt.giS,...rt.zn])sz(r,view.GW,view.GH);
  for(const r of [rt.refRaw,...rt.refH])sz(r,view.FW,view.FH);
- for(const r of [rt.vol,rt.volB,...rt.cloud])sz(r,RW/2,RH/2);
+ for(const r of [rt.vol,rt.volB,...rt.volH,...rt.cloud])sz(r,RW/2,RH/2);
  for(const r of [...rt.taa,...rt.post,...rt.ldr,rt.smaaE,rt.smaaW])sz(r,PW,PH);
  rt.bloom.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));rt.bloomU.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));sz(rt.god,PW/4,PH/4);sz(rt.flare,PW/4,PH/4);sz(rt.up,W,H);sz(rt.refl,cfg.planar?W*cfg.reflRes:1,cfg.planar?H*cfg.reflRes:1);
  camera.aspect=dx.on?W/H:innerWidth/innerHeight;camera.updateProjectionMatrix();resetHistory();taaKeep=keep;/* 輸出尺寸沒變就保留超解析的歷史畫面，切換倍率不會閃 */
@@ -3676,7 +3684,7 @@ function renderFrame(now,dt){
  compPass.uniforms.uFarOn.value=farOn()?1:0;U.uHallR.value=hallRim();compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
- const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}
+ const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);drawQuad(Pu(volTemp,{uCur:rt.vol.texture,uHist:rt.volH[h1].texture,uOn:ton}),rt.volH[h]);compPass.uniforms.uVol.value=rt.volH[h].texture;}
  const cl=cfg.clouds==='volumetric'&&!U.uSub.value;if(cl)drawQuad(Pu(cloudPass,{uHist:rt.cloud[h1].texture,uHistOn:on}),rt.cloud[h]);
  drawQuad(Pu(compPass,{uLit:litTex,uAux:lit.texture[1],uRef:rt.refH[h].texture,uRefOn:1,uCld:rt.cloud[h].texture,uCldOn:cl?1:0,uVolOn:vol?1:0}),rt.scene);
  /* 半透明：水、玻璃、粒子、外框 */sec('水與粒子');
@@ -7556,7 +7564,7 @@ function usedMats(){
  const L=[],on=(c,...m)=>{if(c)for(const q of m)L.push([q,quadCam]);},A=atlasMats();
  on(!acS.hit,...A.bm,A.nm,A.enc[BCOK&&cfg.texStyle!=='pixel'?1:0],A.cp);
  on(1,skyPass,sunPass,znPass,giPass,temporalPass,atrousPass,lightPass,reflPass,refTemporal,compPass,copyPass,lumPass,bloomDown,bloomUp,finalPass,outPass,partSim,spMat,flipBake);on(cfg.swe,ripA,ripB);on(cfg.planar||cfg.probe,bgPass);
- on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass,layPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(dx.on,dxPack);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
+ on(cfg.gi!=='lpv'||cfg.refl==='rtr',irrPass,layPass);on(vxVol,vxPass);on(cfg.sss,sssPass);on(cfg.fog==='froxel',froxPass,froxInt,froxInt2);on(cfg.fog==='raymarch'||cfg.fog==='epipolar',volPass,volBlur,volTemp);on(cfg.fog==='epipolar',epiPass);on(cfg.clouds==='volumetric',cloudPass);on(dx.on,dxPack);on(temporalOn(),taaPass);on(1,dofPass);on(cfg.motionBlur>0,mbPass);on(cfg.godrays,godPass);on(cfg.flare,flarePass);on(cfg.aa==='fxaa',fxaaPass);on(cfg.upscaler==='fsr',easuPass);on(cfg.sdsm,redPass);on(rtWanted(),rtEnvPass);if(cfg.frameGen!=='off'){on(1,fgMix,fgShow);L.push([fgSplat,quadCam]);}on(cfg.fluid>0,flComp);velInit();L.push([velMat,camera],[velCube.material,camera]);
  for(const m of [blockMat,grassMat,waterMat,glassMat,...(cfg.farLand?[farMat,farWater]:[]),hallMat,hallWater,...(cfg.refl!=='sky'?[glassRefMat]:[]),cubeMat,armHand,armWorld,armIcon,shadowOpq,preOpq,shadowMat,birdMat,flMat])L.push([m,camera]);for(const sc of [scene,transparentScene,handScene])sc.traverse(o=>{if(o.material&&!L.some(q=>q[0]===o.material))L.push([o.material,camera]);});return L;
 }
 /** 分批平行編譯；同時最多 4 支，完成才送下一支。onStep(完成, 總數) */

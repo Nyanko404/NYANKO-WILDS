@@ -114,6 +114,7 @@ function openDx(){
 }
 ipcMain.on('dx',(e,t,a,b)=>{if(!dxInfo||!win||e.sender!==win.webContents)return;
   if(t==='lock'){dxLock=!!a;mb=0;dxSay('L '+(a?1:0));}
+  else if(t==='ime')dxSay('I '+(a?1:0));
   else if(t==='rate')win.webContents.setFrameRate(Math.max(20,Math.min(240,Math.round(+a)||60)));
   else if(t==='size'){const k=dxInfo.k,W=Math.min(16384,Math.max(dxInfo.w,+a|0)),H=Math.min(16384,Math.max(dxInfo.h,+b|0));win.setBounds({x:0,y:0,width:Math.ceil(W/k),height:Math.ceil(H/k)});}
   else if(t==='lost')fallback(String(a));
