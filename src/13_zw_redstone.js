@@ -1,0 +1,35 @@
+/* ───── 紅石：每 0.1 秒一拍。名單只含玩家放置的元件 ───── */
+const rs_={nodes:new Set(),timers:new Map(),pend:new Map(),lev:new Map(),doors:new Map(),dirty:true,t:0,plates:new Map()};
+const RS_B=new Uint8Array(512);for(const i of [17,345,347,348,349,350,351,352,353,354,355,356,357,358,359,360,361,98,35,BLOCK.SHOJI_DOOR])if(i)RS_B[i]=1;
+function rsChanged(x,y,z,t,o,k){if(RS_B[t])rs_.nodes.add(k);else if(RS_B[o]){rs_.nodes.delete(k);rs_.pend.delete(k);}if(rs_.nodes.size||rs_.doors.size)rs_.dirty=true;}
+const attDir=m=>{const d=m&7;return d<4?[DIRS[d][0],0,DIRS[d][1]]:d===5?[0,1,0]:[0,-1,0];},solidRS=(x,y,z)=>T_OPAQUE[getWorldBlock(x,y,z)]===1;
+/** (x,y,z) 是否朝 (a,b,c) 方向送出訊號 */
+function rsSrc(x,y,z,a,b,c){const K=BLOCK,id=getWorldBlock(x,y,z);switch(id){case K.LEVER:case K.BUTTON:return(metaAt(x,y,z)&8)>0;case K.PLATE:return(metaAt(x,y,z)&1)>0;case K.REDSTONE:return true;case K.RTORCH:{const d=attDir(metaAt(x,y,z));return!(d[0]===a&&d[1]===b&&d[2]===c);}case K.REPEATER_ON:{const d=DIRS[metaAt(x,y,z)&3];return d[0]===a&&d[1]===0&&b===0&&d[1]===b&&DIRS[metaAt(x,y,z)&3][1]===c;}}return false;}
+function rsTick(){const K=BLOCK,R=rs_,strong=new Set(),weak=new Set(),lev=new Map(),N=[...R.nodes].map(blockCoordinates),key=coordKey;
+ for(const [x,y,z] of N){const id=getWorldBlock(x,y,z),m=metaAt(x,y,z);let d=null;if((id===K.LEVER||id===K.BUTTON)&&m&8)d=attDir(m);else if(id===K.PLATE&&m&1)d=[0,-1,0];else if(id===K.RTORCH)d=[0,1,0];else if(id===K.REPEATER_ON)d=[DIRS[m&3][0],0,DIRS[m&3][1]];if(d&&solidRS(x+d[0],y+d[1],z+d[2]))strong.add(key(x+d[0],y+d[1],z+d[2]));}
+ /* 紅石線：從 15 往外遞減 */const Q=[];for(const [x,y,z] of N){if(!WIRES[getWorldBlock(x,y,z)])continue;let on=false;for(const [a,b,c] of D6)if(rsSrc(x+a,y+b,z+c,-a,-b,-c)||strong.has(key(x+a,y+b,z+c))){on=true;break;}if(on){lev.set(key(x,y,z),15);Q.push([x,y,z,15]);}}
+ for(let i=0;i<Q.length&&i<20000;i++){const [x,y,z,l]=Q[i];if(l<=1)continue;const up=!T_OPAQUE[getWorldBlock(x,y+1,z)];for(const [a,b] of DIRS)for(const q of [0,1,-1]){if(q===1&&!up)continue;if(q===-1&&T_OPAQUE[getWorldBlock(x+a,y,z+b)])continue;const X=x+a,Y=y+q,Z=z+b;if(!WIRES[getWorldBlock(X,Y,Z)])continue;const k=key(X,Y,Z);if((lev.get(k)??0)<l-1){lev.set(k,l-1);Q.push([X,Y,Z,l-1]);}}}
+ for(const [k] of lev){const [x,y,z]=blockCoordinates(k);for(const [a,b,c] of D6)if(b<1&&solidRS(x+a,y+b,z+c))weak.add(key(x+a,y+b,z+c));}
+ const hot=(x,y,z)=>strong.has(key(x,y,z))||weak.has(key(x,y,z)),pow=(x,y,z,skip)=>{for(const [a,b,c] of D6){if(skip&&skip[0]===a&&skip[1]===b&&skip[2]===c)continue;const X=x+a,Y=y+b,Z=z+c;if(rsSrc(X,Y,Z,-a,-b,-c)||b>-1&&WIRES[getWorldBlock(X,Y,Z)]&&lev.has(key(X,Y,Z))||hot(X,Y,Z))return true;}return false;},S=[];
+ const lp=(x,y,z,id)=>S.push([x,y,z,id,metaAt(x,y,z)]);let moved=false;
+ for(const [x,y,z] of N){const id=getWorldBlock(x,y,z),m=metaAt(x,y,z),k=key(x,y,z);
+  if(WIRES[id]){const on=lev.has(k);if(on!==(id===K.WIRE_ON))lp(x,y,z,on?K.WIRE_ON:K.WIRE);}
+  else if(id===K.RTORCH||id===K.RTORCH_OFF){const d=attDir(m),off=hot(x+d[0],y+d[1],z+d[2]);if(off===(id===K.RTORCH))lp(x,y,z,off?K.RTORCH_OFF:K.RTORCH);}
+  else if(id===K.REPEATER||id===K.REPEATER_ON){const [a,b]=DIRS[m&3],X=x-a,Z=z-b,on=rsSrc(X,y,Z,a,0,b)||WIRES[getWorldBlock(X,y,Z)]&&lev.has(key(X,y,Z))||hot(X,y,Z),cur=id===K.REPEATER_ON,p=R.pend.get(k);if(p){if(--p.t<=0){R.pend.delete(k);if(p.on!==cur)lp(x,y,z,p.on?K.REPEATER_ON:K.REPEATER);if(p.on!==!!on)moved=true;}else moved=true;}else if(!!on!==cur){const t=(m>>2&3)+1;if(t===1)lp(x,y,z,on?K.REPEATER_ON:K.REPEATER);else{R.pend.set(k,{t:t-1,on:!!on});moved=true;}}}
+  else if(id===K.RLAMP||id===K.RLAMP_ON){const on=pow(x,y,z);if(on!==(id===K.RLAMP_ON))lp(x,y,z,on?K.RLAMP_ON:K.RLAMP);}
+  else if(id===K.IDOOR){if(m&8)continue;const on=pow(x,y,z)||pow(x,y+1,z);if(on!==!!(m&4)){for(const q of [0,1])if(getWorldBlock(x,y+q,z)===K.IDOOR)S.push([x,y+q,z,K.IDOOR,m&3|(on?4:0)|(q?8:0)]);sfx('door',{x:x*B,y:y*B,z:z*B});goal('redstone');}}
+  else if(id===K.GATE||id===K.TRAPDOOR){const on=pow(x,y,z),was=R.doors.get(k);if(on!==!!was){if(on)R.doors.set(k,1);else R.doors.delete(k);if(on!==!!(m&4)){S.push([x,y,z,id,on?m|4:m&~4]);sfx('door',{x:x*B,y:y*B,z:z*B});}}}
+  else if(isDoor(id)&&getWorldBlock(x,y-1,z)!==id){if((pow(x,y,z)||pow(x,y+1,z))&&!R.doors.has('d'+k)){R.doors.set('d'+k,1);openDoor(x,y,z);}}
+  else if(id===K.TNT){if(pow(x,y,z))ignite(x,y,z);}
+  else if(id===K.PISTON||id===K.SPISTON){const d=D6[m&7]??D6[4],on=pow(x,y,z,d);if(on!==!!(m&8))S.push([x,y,z,'p',on]);}}
+ for(const k of R.doors.keys())if(k[0]==='d'){const [x,y,z]=blockCoordinates(k.slice(1));if(!pow(x,y,z)&&!pow(x,y+1,z)){const o=[...openDoors].find(([,d])=>d.x===x&&d.y===y&&d.z===z);if(!o||overlapsPlayerBlock(x,y,z,2)){if(!o)R.doors.delete(k);else moved=true;}else{closeDoor({key:o[0],...o[1]});R.doors.delete(k);}}}
+ R.lev=lev;R.dirty=moved;for(const [x,y,z,id,m] of S){if(id==='p')piston(x,y,z,m);else{setBlock(x,y,z,id,m);if(id===K.RLAMP_ON)goal('redstone');}}}
+const NO_PUSH=inSet(42,18,10,337,338,339,340,341,343,344,348,357,362,368,369,371,372,374,377,BLOCK.SAISEN);
+function piston(x,y,z,on){const K=BLOCK,id=getWorldBlock(x,y,z),m=metaAt(x,y,z),d=D6[m&7]??D6[4],[a,b,c]=d,at={x:x*B,y:y*B,z:z*B},soft=t=>t===0||T_LIQUID[t]||isPlant(t)||isTorch(t)||ATTACH[t]||SAPLING[t],fix=(X,Y,Z)=>{const t=getWorldBlock(X,Y,Z);return NO_PUSH[t]||isDoor(t)||hardBed(X,Y,Z)||(t===K.PISTON||t===K.SPISTON)&&metaAt(X,Y,Z)&8;};
+ if(on){const L=[];let X=x+a,Y=y+b,Z=z+c;while(!soft(getWorldBlock(X,Y,Z))){if(fix(X,Y,Z)||L.length>=12||Y<=MIN_Y+1||Y>=MAX_Y-1)return;L.push([X,Y,Z,getWorldBlock(X,Y,Z),metaAt(X,Y,Z)]);X+=a;Y+=b;Z+=c;}const e=getWorldBlock(X,Y,Z);if(e&&!T_LIQUID[e])breakBlock(X,Y,Z,e);for(let i=L.length-1;i>=0;i--){const [p,q,r,t,mm]=L[i];setBlock(p+a,q+b,r+c,t,mm);}setBlock(x,y,z,id,m|8);setBlock(x+a,y+b,z+c,K.PHEAD,(m&7)|(id===K.SPISTON?8:0));
+  /* 擠到人就往外推 */const p=player.pos;if(bodyAt(p.x,p.z,p.y)){p.x+=a*B*.6;p.y+=b>0?B:0;p.z+=c*B*.6;if(b>0)player.vel.y=Math.max(player.vel.y,6);}sfx('door',at);goal('redstone');}
+ else{setBlock(x,y,z,id,m&7);if(getWorldBlock(x+a,y+b,z+c)===K.PHEAD)setBlock(x+a,y+b,z+c,0);if(id===K.SPISTON){const X=x+a*2,Y=y+b*2,Z=z+c*2,t=getWorldBlock(X,Y,Z);if(t&&!soft(t)&&!fix(X,Y,Z)){const mm=metaAt(X,Y,Z);setBlock(X,Y,Z,0);setBlock(x+a,y+b,z+c,t,mm);}}sfx('door',at);}}
+function rsStep(dt){const R=rs_;if(!R.nodes.size&&!R.doors.size)return;for(const [k,t] of R.timers)if((t.t-=dt)<=0){R.timers.delete(k);const m=metaAt(t.x,t.y,t.z);if(getWorldBlock(t.x,t.y,t.z)===BLOCK.BUTTON&&m&8){setMeta(t.x,t.y,t.z,m&7);asfx('click');}}
+ if((R.t+=dt)<.1)return;R.t=0;
+ /* 壓力板：人、生物或掉落物踩上去 */for(const k of R.nodes){const [x,y,z]=blockCoordinates(k);if(getWorldBlock(x,y,z)!==BLOCK.PLATE)continue;const on=q=>Math.floor(q.x/B)===x&&Math.floor(q.z/B)===z&&Math.abs(q.y-y*B)<1.4,hit=!player.dead&&on(player.pos)||mobs.some(m=>!m.dead&&on(m))||drops.some(on),m=metaAt(x,y,z)&1;if(hit&&!m){setMeta(x,y,z,1);asfx('click');}else if(!hit&&m){const t=(R.plates.get(k)??0)+1;if(t>5){R.plates.delete(k);setMeta(x,y,z,0);}else R.plates.set(k,t);}}
+ if(R.dirty)rsTick();}

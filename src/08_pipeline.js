@@ -26,7 +26,7 @@ function resizeTargets(){
  for(const r of [rt.sun,rt.sss,rt.scene,rt.hdr,...litMRT])sz(r,RW,RH);
  for(const r of [rt.giRaw,...rt.giH,...rt.giS,...rt.zn])sz(r,view.GW,view.GH);
  for(const r of [rt.refRaw,...rt.refH])sz(r,view.FW,view.FH);
- for(const r of [rt.vol,rt.volB,...rt.cloud])sz(r,RW/2,RH/2);
+ for(const r of [rt.vol,rt.volB,...rt.volH,...rt.cloud])sz(r,RW/2,RH/2);
  for(const r of [...rt.taa,...rt.post,...rt.ldr,rt.smaaE,rt.smaaW])sz(r,PW,PH);
  rt.bloom.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));rt.bloomU.forEach((r,i)=>sz(r,PW/2**(i+1),PH/2**(i+1)));sz(rt.god,PW/4,PH/4);sz(rt.flare,PW/4,PH/4);sz(rt.up,W,H);sz(rt.refl,cfg.planar?W*cfg.reflRes:1,cfg.planar?H*cfg.reflRes:1);
  camera.aspect=dx.on?W/H:innerWidth/innerHeight;camera.updateProjectionMatrix();resetHistory();taaKeep=keep;/* 輸出尺寸沒變就保留超解析的歷史畫面，切換倍率不會閃 */
@@ -58,25 +58,25 @@ const _a=V3(),_b=V3(),_c=V3(),_q=new THREE.Quaternion(),_m=new THREE.Matrix4(),U
 const rateK=()=>bootN>=0||putWarm?1:clamp(Math.floor(fps/60+.12),1,4);
 function renderShadows(){
  if(!SH_IDS[cfg.shadow]||U.uSunE.value.r+U.uSunE.value.g<.001)return;
- const far=Math.min(cfg.viewDistance+30,sdsm.ready&&cfg.sdsm?sdsm.far*1.15+12:1e9),n=sdsm.ready&&cfg.sdsm?clamp(sdsm.near*.9,1,60):2,res=cfg.shadowRes,R=600;U.uCasRange.value=R;
+ const far=Math.min(cfg.viewDistance+30,sdsm.ready&&cfg.sdsm?sdsm.far*1.15+12:1e9),n=LITE?2:sdsm.ready&&cfg.sdsm?clamp(sdsm.near*.9,1,60):2,res=cfg.shadowRes,R=600;U.uCasRange.value=R;
  const T=Math.tan(camera.fov*Math.PI/360),diag=Math.hypot(T,T*camera.aspect);camera.getWorldDirection(_a);const sd=U.uSunDir.value;
- renderer.setRenderTarget(rt.shadow);scene.overrideMaterial=shadowMat;let a=.1;
+ renderer.setRenderTarget(rt.shadow);scene.overrideMaterial=shadowMat;let a=.1,drew=false;
  for(let i=0;i<4;i++){const p=(i+1)/4;let b=mix(n+(far-n)*p,n*Math.pow(far/n,p),.86);b=Math.pow(2,Math.ceil(Math.log2(b)*4)/4);
-  const k=diag,z=Math.min((a+b)*.5*(1+k*k),b),r0=Math.sqrt((b-z)**2+(b*k)**2),rad=Math.pow(2,Math.ceil(Math.log2(r0*1.06)*4)/4);a=b*.85;
-  /* 遠處的陰影圖：視角沒什麼變時隔幾幀才重畫 */const rk=rateK();if((i||rk>1)&&casAge[i]>0){const o=casAt[i],mv=(o.p.distanceTo(camera.position)/b+o.d.distanceTo(_a))*(i>1?1:1.6),N=(mv<.02&&o.s.distanceToSquared(sd)<1e-6?[1,2,4,6][i]:i>1?2:1)*(sched.lv>1&&i>1?2:1)*(cfg.shadow==='rt'&&i?2:1)/* 太陽陰影由光線計算時，遠層陰影圖只剩霧與水面會用到 */*rk;if(casAge[i]<N){casAge[i]++;continue;}/* 兩層遠陰影錯開在不同幀畫，每幀耗時才平均 */if(i===3&&casAge[2]===1&&casAge[3]<N*2){casAge[3]++;continue;}}casAge[i]=1;casAt[i].p.copy(camera.position);casAt[i].d.copy(_a);casAt[i].s.copy(sd);
+  /* 手機：以鏡頭為中心，涵蓋四面八方，轉視角就不必重畫 */const k=diag,z=LITE?0:Math.min((a+b)*.5*(1+k*k),b),r0=LITE?b*1.12:Math.sqrt((b-z)**2+(b*k)**2),rad=Math.pow(2,Math.ceil(Math.log2(r0*1.06)*4)/4);a=b*.85;
+  /* 遠處的陰影圖：視角沒什麼變時隔幾幀才重畫 */const rk=rateK();if(LITE&&i&&casAge[i]>0){/* 走出預留的一成邊界才提早重畫；太陽移動與方塊變動由固定間隔補上 */if(casAt[i].p.distanceTo(camera.position)<b*.1&&(++casAge[i]<=[1,1,6,20][i]||drew))continue;/* 除非走出邊界，一幀最多補畫一層，耗時才平均 */drew=true;}else if((i||rk>1)&&casAge[i]>0){const o=casAt[i],mv=(o.p.distanceTo(camera.position)/b+o.d.distanceTo(_a))*(i>1?1:1.6),N=(mv<.02&&o.s.distanceToSquared(sd)<1e-6?[1,2,4,6][i]:i>1?2:1)*(sched.lv>1&&i>1?2:1)*(cfg.shadow==='rt'&&i?2:1)/* 太陽陰影由光線計算時，遠層陰影圖只剩霧與水面會用到 */*rk;if(casAge[i]<N){casAge[i]++;continue;}/* 兩層遠陰影錯開在不同幀畫，每幀耗時才平均 */if(i===3&&casAge[2]===1&&casAge[3]<N*2){casAge[3]++;continue;}}casAge[i]=1;casAt[i].p.copy(camera.position);casAt[i].d.copy(_a);casAt[i].s.copy(sd);
   _c.copy(camera.position).addScaledVector(_a,z);
   casCam.left=casCam.bottom=-rad;casCam.right=casCam.top=rad;casCam.near=0;casCam.far=R;casCam.position.set(0,0,0);casCam.up.set(0,Math.abs(sd.y)>.98?0:1,Math.abs(sd.y)>.98?1:0);casCam.lookAt(_b.copy(sd).negate());
   /* 以紋素對齊避免移動時抖動 */
   const tx=rad*2/res;_q.copy(casCam.quaternion).invert();_b.copy(_c).applyQuaternion(_q);_b.x=Math.floor(_b.x/tx)*tx;_b.y=Math.floor(_b.y/tx)*tx;_b.applyQuaternion(casCam.quaternion);casCam.position.copy(_b).addScaledVector(sd,R*.62);
   casCam.updateProjectionMatrix();casCam.updateMatrixWorld(true);U.uCas.value[i].multiplyMatrices(biasM,_m.multiplyMatrices(casCam.projectionMatrix,casCam.matrixWorldInverse));
   U.uCasSize.value.setComponent(i,rad*2);U.uCasTexel.value.setComponent(i,tx);
-  const x=(i&1)*res,y=(i>>1)*res;rt.shadow.viewport.set(x,y,res,res);rt.shadow.scissor.set(x,y,res,res);rt.shadow.scissorTest=true;renderer.setRenderTarget(rt.shadow);if(!cave.sun){/* 陽光到不了看得見的地方：整張當作在影子裡 */const z=renderer.state.buffers.depth;z.setClear(0);renderer.clear(false,true,false);z.setClear(1);continue;}renderer.clear(false,true,false);/* 陰影 LOD：解析度已看不出葉縫時，把樹冠外殼當實心畫，不必逐點查貼圖 */shFar=tx>.5;casCam.layers.set(LAYER_SHADOW);scene.overrideMaterial=shadowOpq;renderer.render(scene,casCam);if(!shFar){casCam.layers.set(LAYER_CUT);scene.overrideMaterial=shadowMat;renderer.render(scene,casCam);}shFar=false;
+  const x=(i&1)*res,y=(i>>1)*res;rt.shadow.viewport.set(x,y,res,res);rt.shadow.scissor.set(x,y,res,res);rt.shadow.scissorTest=true;renderer.setRenderTarget(rt.shadow);if(!cave.sun){/* 陽光到不了看得見的地方：整張當作在影子裡 */const z=renderer.state.buffers.depth;z.setClear(0);renderer.clear(false,true,false);z.setClear(1);continue;}renderer.clear(false,true,false);/* 陰影 LOD：解析度已看不出葉縫時，把樹冠外殼當實心畫，不必逐點查貼圖 */shFar=tx>.5;casCam.layers.set(LAYER_SHADOW);casHide(casCam);scene.overrideMaterial=shadowOpq;renderer.render(scene,casCam);if(!shFar){casCam.layers.set(LAYER_CUT);scene.overrideMaterial=shadowMat;renderer.render(scene,casCam);}casShow();shFar=false;
  }
  scene.overrideMaterial=null;
 }
 let redPbo=null,redSync=null;const redBuf=new Float32Array(32*18*4);
 function sdsmStep(){
- if(!cfg.sdsm||!SH_IDS[cfg.shadow])return;
+ if(LITE||!cfg.sdsm||!SH_IDS[cfg.shadow])return;
  if(redSync){const s=gl.clientWaitSync(redSync,0,0);if(s===gl.TIMEOUT_EXPIRED)return;gl.deleteSync(redSync);redSync=null;gl.bindBuffer(gl.PIXEL_PACK_BUFFER,redPbo);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,redBuf);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
   let lo=1e9,hi=0;for(let i=0;i<redBuf.length;i+=4){if(redBuf[i]<lo)lo=redBuf[i];if(redBuf[i+1]>hi)hi=redBuf[i+1];}if(hi>0){const k=sdsm.ready?.25:1;sdsm.near=mix(sdsm.near,lo,k);sdsm.far=hi>sdsm.far?hi:mix(sdsm.far,hi,k*.4);sdsm.ready=true;}}
  if(frameNo%3)return;drawQuad(redPass,rt.red);renderer.setRenderTarget(rt.red);if(!redPbo){redPbo=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,redPbo);gl.bufferData(gl.PIXEL_PACK_BUFFER,redBuf.byteLength,gl.STREAM_READ);}gl.bindBuffer(gl.PIXEL_PACK_BUFFER,redPbo);gl.readPixels(0,0,32,18,gl.RGBA,gl.FLOAT,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);redSync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -140,7 +140,7 @@ const _col=new THREE.Color(),_unj=new THREE.Matrix4(),_savP=new THREE.Matrix4();
 /* ───── 太陽、月亮、天空亮度 ───── */
 const weather={kind:'clear',rain:0,cloud:.42,target:'clear',wet:0,snow:0,flash:0,until:0,ash:0,mist:0,fog:1};
 function sunState(){
- const a=(dayClock/86400-.25)*Math.PI*2,sd=U.uTrueSun.value.set(Math.cos(a),Math.sin(a)*.88,Math.sin(a)*.475).normalize(),y=sd.y;
+ const a=dim?-1.9:(dayClock/86400-.25)*Math.PI*2,sd=U.uTrueSun.value.set(Math.cos(a),Math.sin(a)*.88,Math.sin(a)*.475).normalize(),y=sd.y;
  const day2=smooth(y,-.1,.16);U.uDay.value=day2;const over=smooth(U.uCloud.value,.62,.97);
  if(y>-.035){const m=1/(Math.max(y,0)+.055),k=3.3*smooth(y,-.03,.09)*(1-over*.93);U.uSunE.value.setRGB(k*Math.exp(-m*.045),k*Math.exp(-m*.098),k*Math.exp(-m*.205));U.uSunDir.value.copy(sd);if(sd.y<.035){U.uSunDir.value.y=.035;U.uSunDir.value.normalize();}}
  else{const k=.055*smooth(-y,.035,.16)*(1-over*.9);U.uSunE.value.setRGB(k*.62,k*.78,k*1.12);U.uSunDir.value.copy(sd).negate();if(U.uSunDir.value.y<.05){U.uSunDir.value.y=.05;U.uSunDir.value.normalize();}}
@@ -218,12 +218,12 @@ function renderFrame(now,dt){
  VELU.uOld.value.copy(_pvpPrev);_jt.identity();_jt.elements[12]=2*jx/RW;_jt.elements[13]=2*jy/RH;U.uPVP.value.multiplyMatrices(_jt,_pvpPrev);
  {const w=waterAtPoint(camera.position.x,camera.position.y,camera.position.z),k=w!==null?1:lavaAtPoint(camera.position.x,camera.position.y,camera.position.z)!==null?2:0;if(k!==U.uSub.value)resetHistory();U.uSub.value=k;U.uSubY.value=k===1?waterSurf(camera.position.x,camera.position.y,camera.position.z)??w:0;}
  sunState();pickLights(t);glassBox(now);advanceAtlas(cfg.tile>512?1:cfg.tile>256?2:4);if(chunks.size<30)voxelUploadStep(6,12);else if(voxEdit||bgMs<sched.budget*.4||++voxWait>3){voxWait=0;voxelUploadStep(3,sched.budget*.4);}lpvStep(now);rtStep();
- gpuBegin();sec('探針與水面');if(frameNo<8||frameNo%3===0)drawQuad(skyPass,rt.sky);
+ gpuBegin();sec('探針與水面');if(frameNo<8||frameNo%(LITE?6:3)===0)drawQuad(skyPass,rt.sky);
  stepSwe(dt);updateVolumes(1);sec('陰影圖');caveStep();renderShadows();probeStep(now);planarReflection();
  handFit();sec('場景');
  const saved=_savP.copy(camera.projectionMatrix);camera.projectionMatrix.copy(_pj);
  renderer.setRenderTarget(gbuf);renderer.setClearColor(0,0);renderer.clear(true,true,false);
- caveHide();{const m=camera.layers.mask;camera.layers.set(LAYER_PRE);scene.overrideMaterial=preOpq;renderer.render(scene,camera);scene.overrideMaterial=null;camera.layers.mask=m;}
+ /* 手機顯示卡自己會剔除被擋住的像素，先畫一次深度只是把頂點算兩遍 */caveHide();if(!LITE){const m=camera.layers.mask;camera.layers.set(LAYER_PRE);scene.overrideMaterial=preOpq;renderer.render(scene,camera);scene.overrideMaterial=null;camera.layers.mask=m;}
  renderer.render(scene,camera);caveShow();
  if(handScene.children.length&&handScene.visible&&post.zoom<.5){gl.depthRange(0,.3);renderer.render(handScene,camera);gl.depthRange(0,1);}
  velocityPass(handScene.children.length&&handScene.visible&&post.zoom<.5);
@@ -240,7 +240,7 @@ function renderFrame(now,dt){
  compPass.uniforms.uFarOn.value=farOn()?1:0;U.uHallR.value=hallRim();compPass.uniforms.uCld2.value=cfg.clouds==='2d'?1:0;const fog=U.uSub.value===1&&cfg.fog==='froxel'?'froxel':U.uSub.value?'height':cfg.fog;U.uFogMode.value=fog==='off'?0:fog==='depth'?1:2;U.uFroxOn.value=fog==='froxel'?1:0;
  _b.copy(U.uTrueSun.value.y>-.05?U.uTrueSun.value:U.uSunDir.value).applyMatrix4(_view);const sz=-_b.z;_c.copy(_b).applyMatrix4(unj);const sx=_c.x*.5+.5,sy=_c.y*.5+.5;if(sz>.05){volPass.uniforms.uEpC.value.set(sx,sy);godPass.uniforms.uSunUV.value.set(sx,sy);}
  if(fog==='froxel'){drawQuad(Pu(froxPass,{uHist:rt.frox[h1].texture,uOn:ton}),rt.frox[h]);drawQuad(Pu(froxInt,{uCur:rt.frox[h].texture}),rt.froxG);drawQuad(froxInt2,rt.froxI);}
- const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);}
+ const vol=fog==='raymarch'||fog==='epipolar';if(vol){if(fog==='epipolar')drawQuad(epiPass,rt.epi);drawQuad(volPass,rt.vol);drawQuad(Pu(volBlur,{uCur:rt.vol.texture,uD:[2/RW,0]}),rt.volB);drawQuad(Pu(volBlur,{uCur:rt.volB.texture,uD:[0,2/RH]}),rt.vol);drawQuad(Pu(volTemp,{uCur:rt.vol.texture,uHist:rt.volH[h1].texture,uOn:ton}),rt.volH[h]);compPass.uniforms.uVol.value=rt.volH[h].texture;}
  const cl=cfg.clouds==='volumetric'&&!U.uSub.value;if(cl)drawQuad(Pu(cloudPass,{uHist:rt.cloud[h1].texture,uHistOn:on}),rt.cloud[h]);
  drawQuad(Pu(compPass,{uLit:litTex,uAux:lit.texture[1],uRef:rt.refH[h].texture,uRefOn:1,uCld:rt.cloud[h].texture,uCldOn:cl?1:0,uVolOn:vol?1:0}),rt.scene);
  /* 半透明：水、玻璃、粒子、外框 */sec('水與粒子');
@@ -251,8 +251,8 @@ function renderFrame(now,dt){
  let pi=0;const chain=p=>{drawQuad(p,rt.post[pi]);cur=rt.post[pi].texture;pi=1-pi;};
  if(cfg.dof&&!U.uSub.value)chain(Pu(dofPass,{uCur:cur,uFocus:post.focus,uApt:3.2+post.zoom*26}));
  if(cfg.motionBlur>0&&on&&!sameView)chain(Pu(mbPass,{uCur:cur,uAmt:cfg.motionBlur*Math.min(1.5,.016/Math.max(dt,.004))*1.6}));
- let src=cur,sw=PW,shh=PH;for(let k=0;k<7;k++){drawQuad(Pu(bloomDown,{uCur:src,uT:[1/sw,1/shh],uFirst:k?0:1}),rt.bloom[k]);src=rt.bloom[k].texture;sw=rt.bloom[k].width;shh=rt.bloom[k].height;}
- let bu=rt.bloom[6];for(let k=5;k>=0;k--){drawQuad(Pu(bloomUp,{uCur:bu.texture,uBase:rt.bloom[k].texture,uT:[1/bu.width,1/bu.height]}),rt.bloomU[k]);bu=rt.bloomU[k];}
+ let src=cur,sw=PW,shh=PH;const bn=LITE?5:7;for(let k=0;k<bn;k++){drawQuad(Pu(bloomDown,{uCur:src,uT:[1/sw,1/shh],uFirst:k?0:1}),rt.bloom[k]);src=rt.bloom[k].texture;sw=rt.bloom[k].width;shh=rt.bloom[k].height;}
+ let bu=rt.bloom[bn-1];for(let k=bn-2;k>=0;k--){drawQuad(Pu(bloomUp,{uCur:bu.texture,uBase:rt.bloom[k].texture,uT:[1/bu.width,1/bu.height]}),rt.bloomU[k]);bu=rt.bloomU[k];}
  const sunIn=sz>.05&&sx>-.3&&sx<1.3&&sy>-.3&&sy<1.3&&!U.uSub.value;if(cfg.godrays&&sunIn)drawQuad(Pu(godPass,{uCur:rt.bloom[1].texture}),rt.god);
  if(cfg.flare)drawQuad(Pu(flarePass,{uBloomHi:rt.bloom[2].texture}),rt.flare);
  drawQuad(Pu(lumPass,{uCur:rt.bloom[1].texture,uHist:rt.lum[h1].texture,uDt:dt,uOn:ton}),rt.lum[h]);

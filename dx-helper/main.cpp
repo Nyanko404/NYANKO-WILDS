@@ -7,6 +7,7 @@
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #include <windows.h>
 #include <windowsx.h>
+#include <imm.h>
 #include <shellapi.h>
 #include <d3d12.h>
 #include <d3d11_4.h>
@@ -105,6 +106,7 @@ static sl::float4x4 slM(const M4&s){sl::float4x4 r;for(int i=0;i<4;i++)r.setRow(
 static HWND wnd=nullptr;static int SW=0,SH=0,HZ=60;static std::atomic<bool> quit{false},locked{false},focus{true};static std::atomic<int64_t> rawX{0},rawY{0};static int64_t sentX=0,sentY=0;static HANDLE evt=nullptr;static bool windowed=false;static HCURSOR curNow=nullptr;static std::atomic<int> curWant{0};
 #define WM_LOCK (WM_APP+1)
 #define WM_CUR (WM_APP+2)
+#define WM_IMEON (WM_APP+3)
 static void flushMouse(){int64_t x=rawX,y=rawY;if(x!=sentX||y!=sentY){say("M %lld %lld",(long long)(x-sentX),(long long)(y-sentY));sentX=x;sentY=y;}}
 static void clip(bool on){if(on){RECT r;GetClientRect(wnd,&r);POINT c{r.right/2,r.bottom/2};ClientToScreen(wnd,&c);RECT k{c.x,c.y,c.x+1,c.y+1};SetCursorPos(c.x,c.y);ClipCursor(&k);}else ClipCursor(nullptr);}
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -114,12 +116,13 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_LBUTTONDOWN:case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:case WM_LBUTTONUP:case WM_RBUTTONUP:case WM_MBUTTONUP:{int b=m==WM_LBUTTONDOWN||m==WM_LBUTTONUP?0:m==WM_MBUTTONDOWN||m==WM_MBUTTONUP?1:2;bool dn=m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_MBUTTONDOWN;if(dn)SetCapture(h);else if(!(w&0x13))ReleaseCapture();flushMouse();say("B %d %d %d %d",b,dn?1:0,GET_X_LPARAM(l),GET_Y_LPARAM(l));return 0;}
  case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&p);say("W %d %ld %ld",GET_WHEEL_DELTA_WPARAM(w),p.x,p.y);return 0;}
  case WM_KEYDOWN:case WM_SYSKEYDOWN:case WM_KEYUP:case WM_SYSKEYUP:{bool dn=m==WM_KEYDOWN||m==WM_SYSKEYDOWN;if(m==WM_SYSKEYDOWN&&w==VK_F4){PostMessageW(h,WM_CLOSE,0,0);return 0;}
-  if(w==VK_PROCESSKEY)break;unsigned st=(GetKeyState(VK_SHIFT)<0?1:0)|(GetKeyState(VK_CONTROL)<0?2:0)|(GetKeyState(VK_MENU)<0?4:0);say("K %d %u %u %d %d %u",dn?1:0,(unsigned)w,(unsigned)((l>>16)&255),(int)((l>>24)&1),dn?(int)((l>>30)&1):0,st);if(m==WM_SYSKEYDOWN||m==WM_SYSKEYUP)return 0;break;}
+  /* 中文等輸入法會把按鍵換成 VK_PROCESSKEY；鎖定滑鼠時仍照掃描碼送出，角色才會動 */if(w==VK_PROCESSKEY){if(!locked)break;w=MapVirtualKeyW((UINT)((l>>16)&255),MAPVK_VSC_TO_VK);}unsigned st=(GetKeyState(VK_SHIFT)<0?1:0)|(GetKeyState(VK_CONTROL)<0?2:0)|(GetKeyState(VK_MENU)<0?4:0);say("K %d %u %u %d %d %u",dn?1:0,(unsigned)w,(unsigned)((l>>16)&255),(int)((l>>24)&1),dn?(int)((l>>30)&1):0,st);if(m==WM_SYSKEYDOWN||m==WM_SYSKEYUP)return 0;break;}
  case WM_SYSCHAR:return 0;
  case WM_CHAR:if(w>=32&&w!=127&&!locked)say("H %u",(unsigned)w);return 0;
  case WM_SETFOCUS:focus=true;say("F 1");return 0;
  case WM_KILLFOCUS:focus=false;if(locked){locked=false;clip(false);while(ShowCursor(TRUE)<0);}say("F 0");return 0;
- case WM_LOCK:{bool on=w&&GetFocus()==h;if(on!=locked){flushMouse();locked=on;clip(on);if(on)while(ShowCursor(FALSE)>=0);else while(ShowCursor(TRUE)<0);}if(w&&!on)say("F 0");return 0;}
+ /* 只有文字欄位在輸入時才開輸入法，其餘時間按鍵直接給遊戲 */case WM_IMEON:if(w)ImmAssociateContextEx(h,nullptr,IACE_DEFAULT);else ImmAssociateContext(h,nullptr);return 0;
+ case WM_LOCK:{if(w)ImmAssociateContext(h,nullptr);bool on=w&&GetFocus()==h;if(on!=locked){flushMouse();locked=on;clip(on);if(on)while(ShowCursor(FALSE)>=0);else while(ShowCursor(TRUE)<0);}if(w&&!on)say("F 0");return 0;}
  case WM_CUR:{const LPCWSTR id=w==1?(LPCWSTR)IDC_HAND:w==2?(LPCWSTR)IDC_IBEAM:(LPCWSTR)IDC_ARROW;curNow=LoadCursorW(nullptr,id);if(!locked)SetCursor(curNow);return 0;}
  case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT){SetCursor(locked?nullptr:curNow);return TRUE;}break;
  case WM_ERASEBKGND:return 1;
@@ -137,6 +140,7 @@ static void reader(){
  while(ReadFile(in,b,sizeof b,&n,nullptr)&&n){buf.append(b,n);size_t p;while((p=buf.find('\n'))!=std::string::npos){std::string s=buf.substr(0,p);buf.erase(0,p+1);
    if(s[0]=='F'){int id;unsigned long long h;if(sscanf(s.c_str(),"F %d %llx",&id,&h)==2){HANDLE d=nullptr;if(!parent||!DuplicateHandle(parent,(HANDLE)(uintptr_t)h,GetCurrentProcess(),&d,0,FALSE,DUPLICATE_SAME_ACCESS)){static int e=0;if(e++<5)lg("複製貼圖控制代碼失敗 %lu",GetLastError());say("R %d",id);continue;}{std::lock_guard<std::mutex> l(jobMx);jobs.push_back({id,d});}SetEvent(evt);}}
    else if(s[0]=='L')PostMessageW(wnd,WM_LOCK,s.size()>2&&s[2]=='1',0);
+   else if(s[0]=='I')PostMessageW(wnd,WM_IMEON,s.size()>2&&s[2]=='1',0);
    else if(s[0]=='C')PostMessageW(wnd,WM_CUR,s.size()>2?s[2]-'0':0,0);
    else if(s[0]=='Q'){quit=true;SetEvent(evt);PostMessageW(wnd,WM_NULL,0,0);}
  }}
@@ -365,7 +369,7 @@ int main(int argc,char**argv){
  initGpu(dir);if(probe){if(p_slShutdown)p_slShutdown();return 0;}
  HINSTANCE hi=GetModuleHandleW(nullptr);WNDCLASSEXW wc{};wc.cbSize=sizeof wc;wc.lpfnWndProc=proc;wc.hInstance=hi;wc.lpszClassName=L"NyankoDX";wc.hIcon=LoadIconW(hi,MAKEINTRESOURCEW(1));wc.hCursor=nullptr;RegisterClassExW(&wc);
  wnd=CreateWindowExW(WS_EX_APPWINDOW,L"NyankoDX",L"NYANKO WILDS",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,windowed?0:mi.rcMonitor.left,windowed?0:mi.rcMonitor.top,SW,SH,nullptr,nullptr,hi,nullptr);if(!wnd)die("建立視窗");
- RAWINPUTDEVICE rd{1,2,0,wnd};RegisterRawInputDevices(&rd,1,sizeof rd);ShowWindow(wnd,SW_SHOW);if(!SetForegroundWindow(wnd)||GetForegroundWindow()!=wnd){DWORD ft=GetWindowThreadProcessId(GetForegroundWindow(),nullptr),mt=GetCurrentThreadId();if(ft&&ft!=mt){AttachThreadInput(mt,ft,TRUE);BringWindowToTop(wnd);SetForegroundWindow(wnd);AttachThreadInput(mt,ft,FALSE);}}SetFocus(wnd);
+ ImmAssociateContext(wnd,nullptr);RAWINPUTDEVICE rd{1,2,0,wnd};RegisterRawInputDevices(&rd,1,sizeof rd);ShowWindow(wnd,SW_SHOW);if(!SetForegroundWindow(wnd)||GetForegroundWindow()!=wnd){DWORD ft=GetWindowThreadProcessId(GetForegroundWindow(),nullptr),mt=GetCurrentThreadId();if(ft&&ft!=mt){AttachThreadInput(mt,ft,TRUE);BringWindowToTop(wnd);SetForegroundWindow(wnd);AttachThreadInput(mt,ft,FALSE);}}SetFocus(wnd);
  std::thread(reader).detach();HANDLE rt=CreateThread(nullptr,0,[](LPVOID)->DWORD{render();return 0;},nullptr,0,nullptr);SetThreadPriority(rt,THREAD_PRIORITY_ABOVE_NORMAL);
  for(bool run=true;run;){MsgWaitForMultipleObjects(0,nullptr,FALSE,locked?2:50,QS_ALLINPUT);MSG m;while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){if(m.message==WM_QUIT||m.message==WM_APP+9){run=false;break;}TranslateMessage(&m);DispatchMessageW(&m);}flushMouse();if(parent&&WaitForSingleObject(parent,0)==WAIT_OBJECT_0){quit=true;SetEvent(evt);}}
  ClipCursor(nullptr);quit=true;SetEvent(evt);WaitForSingleObject(rt,2500);say("Z");TerminateProcess(GetCurrentProcess(),0);}

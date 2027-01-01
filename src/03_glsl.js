@@ -10,7 +10,7 @@ const U={uTime:u(0),uFrame:u(0),uRes:u(V2(1,1)),uIVP:u(new THREE.Matrix4()),uVPR
  uWet:u(0),uWind:u(V2(1,.4)),uGust:u(1),uCloud:u(.45),uCloudOn:u(1),uTintHere:u(V3(1,1,1)),uSub:u(0),uSubY:u(0),uSea:u((SEA+.9)*B),uSnowing:u(0),
  uTopY:u(MAX_Y),uGlA:u(V3(1,1,1)),uGlB:u(V3()),uGlT:u([...Array(16)].map(()=>new THREE.Vector4(1,1,1,0))),uCave:u(0),uHallR:u(0),uUnder:u(new THREE.Vector3()),uFogD:u(1),uFogMode:u(2),uBiomeFog:u(1),uAsh:u(0),uMist:u(0),uFlash:u(0),uRefl:u(null),uWF:u(new THREE.Vector2(200,300)),uReflM:u(new THREE.Matrix4()),uReflY:u(-999),uReflOn:u(0),uProbe:u(null),uProbeOn:u(0),uForward:u(0),uClipY:u(-9999),uFrox:u(null),uFroxOn:u(0),uRtrOn:u(0),uPlayer:u(V3()),
  uBvh:u(null),uCrowd:u(null),uTlas:u(null),uEntLo:u(V3()),uEntHi:u(V3()),uEntN:u(0),uRip:u(null),uRipO:u(V3(0,0,1)),uRipY:u(-9999),uWetK:u(1),uPudK:u(1),uObjWet:u(0),uHandWet:u(0),uSnowC:u(0),uDust:u(0),uRainbow:u(0),uRainK:u(0),uMirror:u(1),uGlassR:u(1),uPudR:u(1),uPWave:u(1),uStain:u(1),uMudO:u(V2()),uPFlow:u(1),uSoak:u(Array.from({length:12},()=>V4())),uSoakN:u(0),
- uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uSpotK:u(V4(.885,.955,.965,.995)),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
+ uSpot:u(V4()),uSpotD:u(V3(0,0,-1)),uSpotC:u(V3()),uSpotK:u(V4(.885,.955,.965,.995)),uSpotM:u(V2(0,1e3)),uTyn:u(1),uVolSh:u(1),uGiK:u(1),uBleed:u(.9)};
 
 const COMMON=`/* 直接看位元判斷 NaN／Inf：Windows 的 HLSL 編譯器會把 isnan() 當成多餘而刪掉 */
 #define EB(x) (floatBitsToUint(x)&0x7fffffffu)
@@ -160,7 +160,7 @@ vec3 sampleSky(vec3 d,float lod);
 /* 種類 ≥4 是會染色的瓷磚；貼圖透明度＝染色遮罩 */uniform vec3 uVT[${VT_N}];
 vec3 albedoOf(Hit h,vec3 p,float lod){float id=hitTile(h);vec4 q=textureLod(uAtlasC,tileUV(id,faceUV(h.n,sat(p-vec3(h.c)))),lod+uTexLod);vec3 a=q.rgb*q.rgb;if(id==1.||id==5.||id==25.)a*=uTintHere;int k=int(h.v.b*255.+.5)-4;if(k>=0)a*=mix(vec3(1),uVT[k],sat(q.a*2.-1.));return a;}
 vec3 emissionOf(Hit h,vec3 alb,bool all){if(h.v.b<2.5/255.||h.v.b>3.5/255.)return vec3(0);float id=hitTile(h);if(id==78.)return vec3(5.2,1.25,.12)*(.6+alb.g*2.);if(id==79.)return alb*vec3(3.,1.2,.5);return all?alb*3.2:vec3(0);}
-uniform vec4 uSpot;uniform vec3 uSpotD,uSpotC;uniform vec4 uSpotK;
+uniform vec4 uSpot;uniform vec3 uSpotD,uSpotC;uniform vec4 uSpotK;uniform vec2 uSpotM;/* x：光束移動量，用來淘汰霧裡的殘影；y：離燈頭多近開始變淡 */
 /** 手電筒：回傳未遮蔽的照度與方向。uSpotK＝外圈與中心光斑的邊界（餘弦值） */
 #define SPOT_N (40+int(max(0.,uSpot.w-150.)*.3))
 vec3 spotI(vec3 w,out vec3 d,out float l){d=uSpot.xyz-w;l=length(d);d/=max(l,.001);if(uSpot.w<=0.||l>uSpot.w)return vec3(0);float c=dot(-d,uSpotD);if(c<=uSpotK.x)return vec3(0);float k=smoothstep(uSpotK.x,uSpotK.y,c)*.8+smoothstep(uSpotK.z,uSpotK.w,c)*1.1;return uSpotC*k*pow(sat(1.-pow(l/uSpot.w,4.)),2.)/(l*l*.35+3.);}

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 雲端備份只留存檔，素材快取（IndexedDB）太大不備份 -->
+<full-backup-content><include domain="root" path="app_webview/Default/Local Storage"/></full-backup-content>

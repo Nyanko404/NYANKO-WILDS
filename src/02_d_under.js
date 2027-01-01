@@ -103,13 +103,14 @@ function buildUnder(map,put){
  for(const s of yomiNear(X0,Z0,X1,Z1,17))buildYomi(s,put);}
 
 /** 玩家目前所在的地下生態；不在空洞裡時為空字串 */
-function underAt(p){const y=p.y/B;if(y>-34)return'';const u=underCol(Math.floor(p.x/B),Math.floor(p.z/B));return u&&y>u.f-6&&y<u.c+3?u.b:'';}
+function underAt(p){if(dim)return'';const y=p.y/B;if(y>-34)return'';const u=underCol(Math.floor(p.x/B),Math.floor(p.z/B));return u&&y>u.f-6&&y<u.c+3?u.b:'';}
 const seenUnder=new Set(),UND={cur:'',t:0,sp:0,k:0};
 /* 一般洞穴：極弱的環境光，看得出岩壁輪廓，但仍需要火把 */const CAVE_AMB=[.0075,.0085,.0115];
 /** 每幀：環境光慢慢換成該區的顏色，並撒一點飄浮物 */
 function stepUnder(dt){
  if((UND.t-=dt)<=0){UND.t=.25;UND.cur=gameStarted?underAt(player.pos):'';}
- const a=U.uUnder.value,b=UND.cur&&UNDER[UND.cur].amb||(U.uCave.value>.5?CAVE_AMB:null),q=1-Math.exp(-dt*1.6);a.x+=((b?b[0]:0)-a.x)*q;a.y+=((b?b[1]:0)-a.y)*q;a.z+=((b?b[2]:0)-a.z)*q;
+ const a=U.uUnder.value,b=DIM_AMB[dim]||UND.cur&&UNDER[UND.cur].amb||(U.uCave.value>.5?CAVE_AMB:null),q=1-Math.exp(-dt*1.6);a.x+=((b?b[0]:0)-a.x)*q;a.y+=((b?b[1]:0)-a.y)*q;a.z+=((b?b[2]:0)-a.z)*q;
+ if(dim&&dt&&gameStarted&&Math.random()<dt*26*Math.min(1.5,cfg.particles)){const p=player.pos;emit(p.x+rs()*34,p.y+rs()*16+6,p.z+rs()*34,rs(),dim===1?1.6:.3,rs(),dim===1?P_EMBER:P_MAGIC);}
  if(!UND.cur||!dt)return;UND.sp+=dt*16*Math.min(1.5,cfg.particles);while(UND.sp>1){UND.sp--;const p=player.pos,x=p.x+rs()*30,y=p.y+Math.random()*22,z=p.z+rs()*30;if(getWorldBlock(Math.floor(x/B),Math.floor(y/B),Math.floor(z/B)))continue;
   const k=UND.cur;emit(x,y,z,rs()*.7,k==='u_inferno'?2.4:k==='u_ice'?-1:.3,rs()*.7,k==='u_inferno'?P_EMBER:k==='u_ice'?P_SNOW:P_MAGIC);}}
 function underClear(){underCache.clear();pitCache.clear();yomiCache.clear();seenUnder.clear();UND.cur='';UND.last='';UND.t=0;}

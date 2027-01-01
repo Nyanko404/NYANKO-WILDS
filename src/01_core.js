@@ -43,7 +43,8 @@ const SOFT_B=new Uint8Array(512);/* 02_a_blocks 填入：暖簾、提燈等可�
 const T_OPAQUE=new Uint8Array(512);for(let i=1;i<=TILE_COUNT;i++)T_OPAQUE[i]=(names[i]&&!isFoliage(i)&&!isPlant(i)&&!isTorch(i)&&!T_LIQUID[i]&&i!==BLOCK.GLASS&&i!==BLOCK.CAMPFIRE&&i!==24)?1:0;
 T_OPAQUE[BLOCK.LAVA]=0;T_OPAQUE[BLOCK.DOOR]=0;/* 門是薄門板，由 13_doors 繪製 */
 const initialSlots=[BLOCK.GRASS,BLOCK.STONE,BLOCK.LOG,BLOCK.PLANK,BLOCK.GLASS,BLOCK.IRON,BLOCK.GOLD,BLOCK.COPPER,BLOCK.TORCH,BLOCK.WATER];
-const slots=initialSlots.slice();let selected=0;
+const SURV_MODEL={},META_M=new Uint8Array(512),/* 有方向或階段的方塊：值存在這裡，鍵與 overrides 相同 */blockMeta=new Map();
+let selected=0;
 const creativeBlocks=Object.keys(names).map(Number).filter(id=>id!==BLOCK.COOKED_BERRY);
 /* 發光方塊：[顏色, 強度, 高度] */
 const luminousBlocks=new Map([
@@ -58,7 +59,7 @@ const savePrefix='blockwild-v2:';
 let worldDirty=false,lastSave=0,waterStepTime=0;
 const horizontalWaterNeighbors=[[1,0],[-1,0],[0,1],[0,-1]];
 const startingInventory={[BLOCK.DIRT]:24,[BLOCK.STONE]:18,[BLOCK.LOG]:6,[BLOCK.PLANK]:12,[BLOCK.SAND]:8,[BLOCK.BERRY]:3};
-const inventory={...startingInventory};
+const inventory=makeInvProxy(startingInventory),slots=makeSlotProxy(initialSlots);
 
 /* ───── 雜訊 ───── */
 function hashSeed(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
@@ -98,7 +99,7 @@ const BIOMES={
  mushroom:{zh:'巨菇秘境',en:'MUSHROOM VALE',map:0x8f6a86,tint:0x8a7f90,top:BLOCK.MYCELIUM,under:BLOCK.DIRT,fog:2.2,mist:1,tree:['shroom',.5],shroom:.07}
 };
 for(const [k,b] of Object.entries(BIOMES)){b.key=k;b.tintRGB=[(b.tint>>16)&255,(b.tint>>8)&255,b.tint&255];}
-/* 地形版本：1＝1.0 版的世界（舊存檔照原樣），2＝火山、湖泊、岩柱、梯田、峽谷與高原，3＝再加上通往地下世界的入口 */let worldGen=3,chunkRev=0;
+/* 地形版本：1＝1.0 版的世界（舊存檔照原樣），2＝火山、湖泊、岩柱、梯田、峽谷與高原，3＝再加上通往地下世界的入口 */let worldGen=4,chunkRev=0,dim=0;
 const colKey=(x,z)=>(x+1048576)*2097152+(z+1048576);
 let columnCache=new Map(),columnOld=new Map();
 /** 單一直行的氣候與高度；兩代快取避免逐筆淘汰的開銷 */
@@ -109,7 +110,7 @@ function column(x,z){
  if(columnCache.size>50000){columnOld=columnCache;columnCache=new Map();}
  columnCache.set(key,c);return c;
 }
-function computeColumn(x,z){const c=baseColumn(x,z);return worldGen>1?volcanoShape(x,z,c):c;}
+function computeColumn(x,z){if(dim)return dimColumn(x,z);const c=baseColumn(x,z);return worldGen>1?volcanoShape(x,z,c):c;}
 function baseColumn(x,z){const G2=worldGen>1,q=G2?1.45:1;
  const X=x+fbm(x*.021+18,z*.021-34,2)*7,Z=z+fbm(x*.021-61,z*.021+19,2)*7;
  const cont=fbm(X*.0062+3.7,Z*.0062-1.3,4)*2+.22;
@@ -214,7 +215,7 @@ function groundLayer(x,y,z,top,biome){
  return y<-3?BLOCK.DEEPSLATE:BLOCK.STONE;
 }
 function terrainBlockAt(x,y,z){
- if(y<MIN_Y)return BLOCK.AIR;
+ if(y<MIN_Y)return BLOCK.AIR;if(dim)return dimBlock(x,y,z);
  const c=column(x,z);
  if(y<OLD_Y)return deepBlock(x,y,z,deepField(0,x,y,z),deepField(1,x,y,z),deepField(2,x,y,z),deepField(3,x,y,z),underCol(x,z))||0;
  if(y<=c.h){if(c.l&&y>c.h-c.l)return BLOCK.LAVA;if(y===c.h&&worldGen>1&&!caveAt(x,y,z,c.h))return topBlock(x,z,c);if(!(c.v&&y>c.h-10)&&caveAt(x,y,z,c.h))return BLOCK.AIR;return groundLayer(x,y,z,c.h,c.b);}
@@ -329,6 +330,7 @@ function* deepGen(d,x0,z0){const i0=Math.floor(x0/DQ),l0=Math.floor(z0/DQ),j0=Ma
   }if(z&1)yield;}deepBuf=G;}
 function* populateGen(cx,cz){
  const map=new Grid(cx,cz),d=map.d,minX=map.x0,minZ=map.z0,maxX=minX+GW-1,maxZ=minZ+GW-1;
+ if(dim)yield* dimGen(cx,cz,map);else{
  yield* deepGen(d,minX,minZ);
  for(let z=minZ;z<=maxZ;z++){yield;for(let x=minX;x<=maxX;x++){
   const c=column(x,z),b=BIOMES[c.b],top=c.h,tb=topBlock(x,z,c),o=((z-minZ)*GW+(x-minX))*WORLD_H-MIN_Y;
@@ -348,7 +350,7 @@ function* populateGen(cx,cz){
  for(let vz=Math.floor((minZ-20)/88);vz<=Math.floor((maxZ+20)/88);vz++)for(let vx=Math.floor((minX-20)/88);vx<=Math.floor((maxX+20)/88);vx++){const v=landmarkSpec(vx,vz);if(v)buildLandmark(v,put,map);}
  if(worldGen>1){buildSites(minX,minZ,maxX,maxZ,put,map);yield;}
  for(const s of pitsNear(minX,minZ,maxX,maxZ,13))buildPit(s,put,map);
- buildUnder(map,put);yield;
+ buildUnder(map,put);yield;survGen(map,put);yield;}
  for(let oz=-1;oz<=1;oz++)for(let ox=-1;ox<=1;ox++){const edits=chunkEdits.get(chunkKey(cx+ox,cz+oz));if(edits)for(const [key,t] of edits){const [x,y,z]=blockCoordinates(key);map.set(x,y,z,t);}}
  return map;
 }
